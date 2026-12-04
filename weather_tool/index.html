@@ -1,0 +1,1794 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>構造物気象データ取得</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5f6b7a; --line: #d9dee5;
+  --accent: #1f6feb; --accent-weak: #e7f0ff; --warn-bg: #fff6e0; --warn-line: #e3b341; --warn-text: #6b4a00;
+  --err: #c62828; --ok: #2e7d32; --hl: #fff3c4; --grid: #ef7d22;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --panel: #1b1f27; --text: #e6e9ef; --muted: #9aa5b4; --line: #2e3542;
+    --accent: #5b9cff; --accent-weak: #1d2a40; --warn-bg: #2d2615; --warn-line: #9c7a2b; --warn-text: #f0d48a;
+    --err: #ff7b72; --ok: #7ee787; --hl: #3a3420; --grid: #ff9a4d;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --panel: #1b1f27; --text: #e6e9ef; --muted: #9aa5b4; --line: #2e3542;
+  --accent: #5b9cff; --accent-weak: #1d2a40; --warn-bg: #2d2615; --warn-line: #9c7a2b; --warn-text: #f0d48a;
+  --err: #ff7b72; --ok: #7ee787; --hl: #3a3420; --grid: #ff9a4d;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif; font-size: 14px; line-height: 1.6; }
+header { padding: 16px; max-width: 1440px; margin: 0 auto; }
+h1 { font-size: 20px; margin: 0 0 8px; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+a { color: var(--accent); }
+.notice { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); border-radius: 8px; padding: 10px 12px; }
+.notice ul { margin: 4px 0 0; padding-left: 20px; }
+.layout { display: grid; grid-template-columns: 420px 1fr; gap: 16px; padding: 0 16px 16px; max-width: 1440px; margin: 0 auto; }
+@media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+.controls .step { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.controls .step:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.req { color: var(--err); font-size: 12px; margin-left: 4px; font-weight: normal; }
+input[type=text], input[type=date], input[type=number], select { width: 100%; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+input[type=number] { width: 90px; }
+input.yr { width: 80px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.row > label { white-space: nowrap; }
+.grow { flex: 1; min-width: 120px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg.two-rows { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+.seg label { text-align: center; padding: 6px 4px; cursor: pointer; border-left: 1px solid var(--line); border-top: 1px solid var(--line); margin: -1px 0 0 -1px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label:has(input:checked) { background: var(--accent); color: #fff; }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg label:has(input:disabled) { opacity: .4; cursor: not-allowed; }
+#list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }
+#list li { padding: 6px 8px; border-top: 1px solid var(--line); cursor: pointer; }
+#list li:first-child { border-top: 0; }
+#list li:hover { background: var(--accent-weak); }
+#list li.sel { background: var(--accent-weak); box-shadow: inset 3px 0 0 var(--accent); }
+.sub, .muted { color: var(--muted); font-size: 12px; }
+.kv { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.kv th, .kv td { border-top: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; }
+.kv th { color: var(--muted); font-weight: normal; white-space: nowrap; }
+.vgroup { margin: 4px 0; }
+.vgroup .gname { font-size: 12px; color: var(--muted); }
+.vars { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+.months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0 4px; }
+button { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); width: 100%; padding: 10px; font-weight: 600; margin-top: 12px; }
+button.primary:disabled { opacity: .5; cursor: wait; }
+button.small { padding: 2px 8px; font-size: 12px; }
+#status { margin-top: 8px; font-size: 13px; min-height: 1.6em; }
+#status.err { color: var(--err); }
+#status.ok { color: var(--ok); }
+.right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+#map { height: 360px; border-radius: 10px; border: 1px solid var(--line); }
+.hidden { display: none !important; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 8px 0; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.card .big { font-size: 20px; font-weight: 700; }
+.tablewrap { overflow: auto; max-height: 460px; border: 1px solid var(--line); border-radius: 6px; }
+table.data { border-collapse: collapse; font-size: 12px; width: max-content; min-width: 100%; }
+table.data th, table.data td { padding: 3px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+table.data th { position: sticky; top: 0; background: var(--panel); z-index: 1; text-align: center; white-space: normal; min-width: 60px; max-width: 160px; }
+table.data td:first-child, table.data th:first-child { text-align: left; position: sticky; left: 0; background: var(--panel); }
+table.data tr.inwin td, table.data tr.chosen td { background: var(--hl); }
+table.data .scen { color: var(--grid); }
+.chartbox { position: relative; height: 300px; margin: 8px 0; }
+.usage { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.usage-head { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.meter-row { display: grid; grid-template-columns: 52px 1fr; gap: 0 8px; align-items: center; font-size: 12px; margin: 2px 0; }
+.meter-row .mval { grid-column: 2; color: var(--muted); }
+.meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--accent); }
+.meter.warn > span { background: var(--warn-line); }
+.meter.full > span { background: var(--err); }
+.errtext { color: var(--err); font-size: 12px; }
+footer { max-width: 1440px; margin: 0 auto; padding: 0 16px 24px; color: var(--muted); font-size: 12px; }
+footer ul { margin: 4px 0; padding-left: 18px; }
+details summary { cursor: pointer; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
+legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>構造物気象データ取得（劣化予測の入力用）</h1>
+  <div class="notice" role="note">
+    <strong>この画面の気象値は観測データではありません。</strong>
+    <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> が提供する数値モデル（再解析・解析・予報・気候モデル）の<strong>格子点の推定値</strong>で、気象台・アメダスなどの観測所で実際に測った値ではありません。
+    <ul>
+      <li>格子点は数km〜数十km四方を代表する値です。局地的な大雨や地形の影響は小さく出やすく、<strong>極値は過小評価になる傾向</strong>があります。</li>
+      <li>将来予測は、特定の排出シナリオで計算した気候モデルの結果で、実際の将来の天気を予報したものではありません。</li>
+      <li>公式な記録や設計・維持管理の判断には、気象庁などが公表する観測データと合わせて使ってください。</li>
+    </ul>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="panel controls" aria-label="条件設定">
+    <!-- 1. 場所 -->
+    <div class="step">
+      <h2>1. 場所<span class="req">必須</span></h2>
+      <div class="seg" role="radiogroup" aria-label="場所の指定方法">
+        <label><input type="radio" name="site" value="structure" checked>構造物から選ぶ</label>
+        <label><input type="radio" name="site" value="point">任意の地点</label>
+      </div>
+      <div id="structBox">
+        <div class="row">
+          <input type="text" id="q" class="grow" placeholder="名称・住所・河川・型式などで検索" aria-label="構造物を検索">
+          <select id="typeFilter" style="width:auto" aria-label="種別"></select>
+        </div>
+        <ul id="list" aria-label="構造物一覧"></ul>
+        <div id="listInfo" class="muted"></div>
+        <div id="detail"></div>
+        <details style="margin-top:6px">
+          <summary class="muted">JSONを追加読み込み…</summary>
+          <p class="muted">ファイルを直接開いた場合（file://）は自動で読み込めないので、ここから data/structures_saga.json を選んでください。</p>
+          <input type="file" id="fileInput" accept=".json,application/json" multiple>
+        </details>
+      </div>
+      <div id="pointBox" class="hidden">
+        <p class="muted">地図をクリックするか、緯度・経度を入力してください（世界測地系・10進度）。</p>
+        <div class="row">
+          <label class="grow">緯度<input type="number" id="pLat" step="0.00001" style="width:100%" value="33.25"></label>
+          <label class="grow">経度<input type="number" id="pLon" step="0.00001" style="width:100%" value="130.30"></label>
+        </div>
+        <div class="row"><label class="grow">地点名（任意）<input type="text" id="pName" placeholder="例：〇〇橋 P3 橋脚"></label></div>
+      </div>
+    </div>
+
+    <!-- 2. 時間間隔 -->
+    <div class="step">
+      <h2>2. 時間間隔<span class="req">必須</span></h2>
+      <div class="seg" role="radiogroup" aria-label="時間間隔">
+        <label><input type="radio" name="interval" value="hourly" checked>毎時</label>
+        <label><input type="radio" name="interval" value="daily">日別</label>
+        <label><input type="radio" name="interval" value="monthly">月別</label>
+      </div>
+      <div class="row">
+        <label>日界（日別・月別の集計）</label>
+        <select id="dayConv" style="width:auto">
+          <option value="0-23">0〜23時（標準）</option>
+          <option value="1-24">1〜24時（気象庁と同じ）</option>
+        </select>
+      </div>
+      <p class="muted" id="intervalHint">月別値は日別値の月平均（降水量・日射量などは月合計）です。</p>
+    </div>
+
+    <!-- 3. 期間・条件 -->
+    <div class="step">
+      <h2>3. 期間・条件の指定方法<span class="req">必須</span></h2>
+      <div class="seg two-rows" role="radiogroup" aria-label="期間・条件の指定方法">
+        <label><input type="radio" name="mode" value="period" checked>具体的な期間</label>
+        <label><input type="radio" name="mode" value="extreme">過去N年の極値</label>
+        <label><input type="radio" name="mode" value="rep">代表年・厳しい年</label>
+        <label><input type="radio" name="mode" value="future">将来予測</label>
+      </div>
+
+      <!-- 3a 具体的な期間 -->
+      <div id="box-period" class="modebox">
+        <div class="row">
+          <label class="grow">開始日<input type="date" id="start"></label>
+          <label class="grow">終了日<input type="date" id="end"></label>
+        </div>
+        <div class="row">
+          <button type="button" class="small" data-quick="7">直近7日</button>
+          <button type="button" class="small" data-quick="30">直近30日</button>
+          <button type="button" class="small" data-quick="fc">今日〜16日先</button>
+          <button type="button" class="small" data-quick="lastyear">昨年1年</button>
+          <button type="button" class="small" data-quick="10y">直近10年</button>
+          <button type="button" class="small hidden" data-quick="built" id="quickBuilt">竣工年〜現在</button>
+        </div>
+        <p class="muted" id="periodHint"></p>
+      </div>
+
+      <!-- 3b 極値 -->
+      <div id="box-extreme" class="modebox hidden">
+        <div class="row"><label class="grow">指標<select id="metric"></select></label></div>
+        <div class="row" id="ndayRow"><label>連続日数 <input type="number" id="nday" min="2" max="10" value="3"> 日</label></div>
+        <div class="row">
+          <label>対象：過去</label>
+          <select id="years" style="width:auto">
+            <option>10</option><option selected>20</option><option>30</option><option>50</option><option value="custom">任意</option>
+          </select>
+          <input type="number" id="yearsCustom" class="hidden" min="5" max="80" value="40" aria-label="年数"><span>年</span>
+        </div>
+        <div class="row">
+          <label>表示：事象の前 <input type="number" id="before" min="0" max="60" value="3"> 日</label>
+          <label>後 <input type="number" id="after" min="0" max="60" value="3"> 日</label>
+        </div>
+        <div class="row"><label><input type="checkbox" id="scenario"> N年確率値まで引き伸ばした想定系列も表示（参考）</label></div>
+        <p class="muted" id="extremeHint"></p>
+      </div>
+
+      <!-- 3c 代表年 -->
+      <div id="box-rep" class="modebox hidden">
+        <div class="row"><label class="grow">選び方<select id="repCrit"></select></label></div>
+        <div class="row">
+          <label>候補：過去</label>
+          <select id="repYears" style="width:auto"><option>10</option><option selected>20</option><option>30</option><option>50</option></select><span>年（1〜12月がそろった年）</span>
+        </div>
+        <p class="muted">選んだ年の1年分を取得します。結果の一覧から別の年に切り替えることもできます。長期解析では「6. 出力オプション」の繰り返し回数と組み合わせてください。</p>
+      </div>
+
+      <!-- 3d 将来予測 -->
+      <div id="box-future" class="modebox hidden">
+        <div class="seg" role="radiogroup" aria-label="将来予測の方式">
+          <label><input type="radio" name="futMethod" value="delta" checked>差分法（毎時も可）</label>
+          <label><input type="radio" name="futMethod" value="raw">気候モデルの日別値</label>
+        </div>
+        <div class="row"><label class="grow">気候モデル（CMIP6 HighResMIP）<select id="cmodel"></select></label></div>
+        <div class="row">
+          <label>将来期間</label><input type="number" class="yr" id="futStart" min="1950" max="2050" value="2041"><span>〜</span>
+          <input type="number" class="yr" id="futEnd" min="1950" max="2050" value="2050"><span>年</span>
+        </div>
+        <div class="row">
+          <label>基準期間</label><input type="number" class="yr" id="baseStart" min="1950" max="2050" value="1995"><span>〜</span>
+          <input type="number" class="yr" id="baseEnd" min="1950" max="2050" value="2014"><span>年</span>
+        </div>
+        <div id="deltaBox">
+          <div class="row">
+            <label class="grow">もとにする毎時データ：開始日<input type="date" id="dBaseStart"></label>
+            <label class="grow">終了日<input type="date" id="dBaseEnd"></label>
+          </div>
+          <p class="muted">再解析の毎時値に、気候モデルで計算した「将来期間 − 基準期間」の月ごとの変化量（気温などは差、降水量などは比）を加えます。日時の列はもとにしたデータの日時のままです。</p>
+        </div>
+        <div id="rawBox" class="hidden">
+          <div class="row"><label><input type="checkbox" id="biasCorr" checked> バイアス補正（基準期間の月平均を再解析値に合わせる）</label></div>
+          <p class="muted">気候モデルの日別値をそのまま使います（毎時は選べません）。日界は UTC です。モデルによって偏りが大きいため、補正を入れることをすすめます。</p>
+        </div>
+        <p class="muted">将来期間は 2050 年まで、基準期間は 1950 年以降です。気候モデルの将来は高排出シナリオ（SSP5-8.5 相当）の計算です。</p>
+      </div>
+
+      <details id="monthBox" style="margin-top:8px">
+        <summary>対象月（季節）で絞り込み <span class="muted" id="monthSummary">すべての月</span></summary>
+        <div class="months" id="months"></div>
+        <div class="row">
+          <button type="button" class="small" data-months="all">すべて</button>
+          <button type="button" class="small" data-months="6,7,8">夏（6〜8月）</button>
+          <button type="button" class="small" data-months="12,1,2">冬（12〜2月）</button>
+          <button type="button" class="small" data-months="11,12,1,2,3">凍結期（11〜3月）</button>
+        </div>
+        <p class="muted">「具体的な期間」「代表年」「将来予測」では出力と統計を、「極値」では検索対象を、選んだ月だけに絞ります。</p>
+      </details>
+    </div>
+
+    <!-- 4. 要素 -->
+    <div class="step">
+      <h2>4. 取得する気象要素</h2>
+      <div id="vars"></div>
+      <div class="row"><label>降雨判定のしきい値 <input type="number" id="rainThr" step="0.1" min="0" value="0.5"> mm/h 以上</label></div>
+    </div>
+
+    <!-- 5. 詳細 -->
+    <div class="step">
+      <details>
+        <summary><strong>5. モデル・標高</strong></summary>
+        <div class="row"><label class="grow">再解析モデル（過去データ）<select id="model"></select></label></div>
+        <p class="muted" id="modelHint"></p>
+        <div class="row"><label>標高 <input type="number" id="elev" step="1" placeholder="自動"> m</label></div>
+        <p class="muted">空欄なら指定点の標高（90m DEM）で気温を補正します。構造物の天端標高などを入れることもできます。</p>
+      </details>
+    </div>
+
+    <!-- 6. 出力 -->
+    <div class="step">
+      <details>
+        <summary><strong>6. 出力オプション（解析ソフトへの入力向け）</strong></summary>
+        <div class="row"><label><input type="checkbox" id="interp"> 欠測を直線で補間（</label><input type="number" id="interpMax" min="1" max="72" value="6"><label>時間以内の欠測のみ）</label></div>
+        <div class="row"><label>繰り返し回数 <input type="number" id="repeat" min="1" max="100" value="1"> 回</label><span class="muted">取得した期間を続けてつなげます</span></div>
+        <div class="row"><label><input type="checkbox" id="elapsed" checked> 経過時間の列を追加（開始=0）</label></div>
+        <div class="row">
+          <label>CSV の列名</label>
+          <select id="csvHeader" style="width:auto"><option value="ja">日本語＋単位</option><option value="en">英語キー</option></select>
+        </div>
+        <div class="row"><label><input type="checkbox" id="csvComments" checked> CSV の先頭に注意事項・条件（# 行）を入れる</label></div>
+        <p class="muted"># 行を読めない解析ソフトでは外してください。その場合も出典は別途記録してください。</p>
+      </details>
+    </div>
+
+    <!-- 7. 通信と保存 -->
+    <div class="step">
+      <details>
+        <summary><strong>7. 通信と保存</strong> <span class="muted">（Open-Meteo の無料枠の節約）</span></summary>
+        <div class="row"><label><input type="checkbox" id="cacheOn" checked> 取得したデータをブラウザに保存して再利用する</label></div>
+        <div class="row">
+          <label>保存の上限</label>
+          <select id="cacheCap" style="width:auto"><option value="20">20 MB</option><option value="50" selected>50 MB</option><option value="100">100 MB</option><option value="200">200 MB</option></select>
+          <button type="button" class="small" id="cacheClear">保存データを削除</button>
+        </div>
+        <p class="muted" id="cacheInfo"></p>
+        <p class="muted">保存先はこのパソコンのブラウザ内の保存領域（IndexedDB）で、外部には送られません。開いた URL（例：http://localhost:8000）ごとに別々に保存されるので、ポート番号を変えると別の保存領域になります。
+          上限を超えると、最近使っていないデータから自動で削除します。直近3か月の再解析値は暫定値が更新されることがあるため1週間で取り直し、予報はページを開いている間だけ1時間再利用します。</p>
+      </details>
+    </div>
+
+    <button type="button" class="primary" id="runBtn">気象データを取得</button>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div class="usage" aria-label="Open-Meteo の利用量">
+      <div id="estimate"></div>
+      <div class="usage-head">Open-Meteo の利用量（このブラウザからの概算）</div>
+      <div id="meters"></div>
+      <p class="muted">無料枠は1分600回・1時間5,000回・1日10,000回・1か月30万回で、14日・10要素を超える取得は複数回分として数えられます（ここでは安全側に見積もっています）。
+        上限は IP アドレス単位なので、同じネットワークの他の人の利用は含まれません。1分の上限は待ってから送り、1時間・1日の上限の9割に達したら取得を止めます。</p>
+    </div>
+  </section>
+
+  <section class="right">
+    <div id="map" aria-label="地図"></div>
+    <div class="panel hidden" id="results"></div>
+  </section>
+</main>
+
+<footer>
+  <strong>出典・ライセンス</strong>
+  <ul>
+    <li>気象データ：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。無料 API は非商用利用に限られます。過去データは ERA5 / ERA5-Land（Copernicus Climate Change Service, ECMWF）など、将来予測は CMIP6 HighResMIP の各モデルの結果をもとにしています。</li>
+    <li>構造物の位置・諸元：「国土数値情報（ダムデータ）」（国土交通省）を加工して作成。<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W01.html" target="_blank" rel="noopener">利用条件</a>により商用利用はできません。</li>
+    <li>地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル（国土地理院）</a>／© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</li>
+    <li>ライブラリ：<a href="https://leafletjs.com/" target="_blank" rel="noopener">Leaflet</a>（BSD-2-Clause）、<a href="https://www.chartjs.org/" target="_blank" rel="noopener">Chart.js</a>（MIT）</li>
+  </ul>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+"use strict";
+
+/* =====================================================================
+ * 設定
+ * ===================================================================== */
+const DATA_FILES = ["data/structures_saga.json"];
+const ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
+const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+const CLIMATE_URL = "https://climate-api.open-meteo.com/v1/climate";
+const TZ = "Asia/Tokyo";
+const ARCHIVE_LAG = 6;        // 再解析は「今日 - 6 日」まで使う（それより後は予報 API）
+const FORECAST_AHEAD = 15;    // 予報は今日 + 15 日まで
+const CLIMATE_MIN = 1950, CLIMATE_MAX = 2050;
+const TABLE_MAX_ROWS = 2000, CHART_MAX_POINTS = 6000, MAX_OUTPUT_ROWS = 2000000;
+
+const TYPE_LABEL = { dam: "ダム", bridge: "橋梁", tunnel: "トンネル", weir: "堰", point: "任意地点" };
+const API_LABEL = { archive: "再解析", forecast: "予報モデル", climate: "気候モデル" };
+
+const MODELS = [
+  { v: "best_match", label: "自動（best_match）", min: "1940-01-01",
+    hint: "ERA5・ERA5-Land・ECMWF IFS などを時期に応じて組み合わせます。最近の年ほど解像度が高く、長期間を比べると年によって性質が変わります。" },
+  { v: "era5", label: "ERA5（約25km・1940年〜）", min: "1940-01-01",
+    hint: "全期間を同じモデルで計算しているので、長期の比較（極値・代表年・将来予測の基準）に向いています。格子が粗いので局地的な値は小さく出やすくなります。" },
+  { v: "era5_land", label: "ERA5-Land（約9km・1950年〜）", min: "1950-01-01",
+    hint: "陸上の値を細かい格子で計算したものです。降雨量・日射の内訳・最大瞬間風速など一部の要素は含まれません。" },
+];
+const CLIMATE_MODELS = [
+  { v: "MRI_AGCM3_2_S", label: "MRI-AGCM3.2-S（気象研究所・約20km）" },
+  { v: "EC_Earth3P_HR", label: "EC-Earth3P-HR（約29km）" },
+  { v: "CMCC_CM2_VHR4", label: "CMCC-CM2-VHR4（約30km）" },
+  { v: "FGOALS_f3_H", label: "FGOALS-f3-H（約28km）" },
+  { v: "HiRAM_SIT_HR", label: "HiRAM-SIT-HR（約25km）" },
+  { v: "MPI_ESM1_2_XR", label: "MPI-ESM1-2-XR（約51km）" },
+  { v: "NICAM16_8S", label: "NICAM16-8S（約31km）" },
+];
+
+/* 気象要素
+ *  agg: 日別に集計する方法。k = mean/max/min/sum/radsum(W/m²→MJ/m²)/durh(s→h)/circmean
+ *       clim = 気候モデル API の日別変数名, arch = 再解析 API の日別変数名, bc = バイアス補正の方法（add/ratio）
+ *  delta: 差分法で使う変化量（src = 気候モデルの日別変数, type = add/ratio）
+ *  derived: 取得した要素から計算する派生要素 */
+const A = (k, label, o = {}) => ({ k, label, ...o });
+const VARS = [
+  { key: "temperature_2m", label: "気温", unit: "°C", group: "基本", def: true, delta: { src: "temperature_2m_mean", type: "add" },
+    agg: [A("mean", "平均", { clim: "temperature_2m_mean", arch: "temperature_2m_mean", bc: "add" }),
+          A("max", "最高", { clim: "temperature_2m_max", arch: "temperature_2m_max", bc: "add" }),
+          A("min", "最低", { clim: "temperature_2m_min", arch: "temperature_2m_min", bc: "add" })] },
+  { key: "relative_humidity_2m", label: "相対湿度", unit: "%", group: "基本", def: true, delta: { src: "relative_humidity_2m_mean", type: "add", clip: [0, 100] },
+    agg: [A("mean", "平均", { clim: "relative_humidity_2m_mean", arch: "relative_humidity_2m_mean", bc: "add", clip: [0, 100] }),
+          A("min", "最小", { clim: "relative_humidity_2m_min", arch: "relative_humidity_2m_min", bc: "add", clip: [0, 100] })] },
+  { key: "dew_point_2m", label: "露点温度", unit: "°C", group: "基本", delta: { src: "dew_point_2m_mean", type: "add" },
+    agg: [A("mean", "平均", { clim: "dew_point_2m_mean", arch: "dew_point_2m_mean", bc: "add" })] },
+  { key: "precipitation", label: "降水量", unit: "mm", group: "基本", def: true, delta: { src: "precipitation_sum", type: "ratio" },
+    agg: [A("sum", "合計", { clim: "precipitation_sum", arch: "precipitation_sum", bc: "ratio" }), A("max", "最大1時間")] },
+  { key: "rain", label: "降雨量（雪を除く）", unit: "mm", group: "基本", delta: { src: "precipitation_sum", type: "ratio" },
+    agg: [A("sum", "合計", { clim: "rain_sum", arch: "rain_sum", bc: "ratio" })] },
+  { key: "snowfall", label: "降雪量", unit: "cm", group: "基本",
+    agg: [A("sum", "合計", { clim: "snowfall_sum", arch: "snowfall_sum", bc: "ratio" })] },
+  { key: "snow_depth", label: "積雪深", unit: "m", group: "基本", agg: [A("mean", "平均"), A("max", "最大")] },
+  { key: "wind_speed_10m", label: "風速(10m)", unit: "m/s", group: "風", def: true, delta: { src: "wind_speed_10m_mean", type: "ratio" },
+    agg: [A("mean", "平均", { clim: "wind_speed_10m_mean", arch: "wind_speed_10m_mean", bc: "ratio" }),
+          A("max", "最大", { clim: "wind_speed_10m_max", arch: "wind_speed_10m_max", bc: "ratio" })] },
+  { key: "wind_direction_10m", label: "風向(10m)", unit: "°", group: "風", agg: [A("circmean", "平均")] },
+  { key: "wind_gusts_10m", label: "最大瞬間風速(10m)", unit: "m/s", group: "風", delta: { src: "wind_speed_10m_mean", type: "ratio" }, agg: [A("max", "最大")] },
+  { key: "shortwave_radiation", label: "全天日射量", unit: "W/m²", group: "日射・雲", def: true, delta: { src: "shortwave_radiation_sum", type: "ratio" },
+    agg: [A("radsum", "積算", { unit: "MJ/m²", clim: "shortwave_radiation_sum", arch: "shortwave_radiation_sum", bc: "ratio" })] },
+  { key: "direct_radiation", label: "直達日射量", unit: "W/m²", group: "日射・雲", delta: { src: "shortwave_radiation_sum", type: "ratio" },
+    agg: [A("radsum", "積算", { unit: "MJ/m²" })] },
+  { key: "diffuse_radiation", label: "散乱日射量", unit: "W/m²", group: "日射・雲", delta: { src: "shortwave_radiation_sum", type: "ratio" },
+    agg: [A("radsum", "積算", { unit: "MJ/m²" })] },
+  { key: "sunshine_duration", label: "日照時間", unit: "s", group: "日射・雲", agg: [A("durh", "合計", { unit: "h" })] },
+  { key: "cloud_cover", label: "雲量", unit: "%", group: "日射・雲", delta: { src: "cloud_cover_mean", type: "add", clip: [0, 100] },
+    agg: [A("mean", "平均", { clim: "cloud_cover_mean", arch: "cloud_cover_mean", bc: "add", clip: [0, 100] })] },
+  { key: "surface_pressure", label: "地上気圧", unit: "hPa", group: "その他", agg: [A("mean", "平均")] },
+  { key: "vapour_pressure_deficit", label: "飽差", unit: "kPa", group: "その他", agg: [A("mean", "平均"), A("max", "最大")] },
+  { key: "et0_fao_evapotranspiration", label: "基準蒸発散量", unit: "mm", group: "その他",
+    agg: [A("sum", "合計", { clim: "et0_fao_evapotranspiration_sum", arch: "et0_fao_evapotranspiration", bc: "ratio" })] },
+  { key: "soil_temperature_0_to_7cm", label: "地温(0-7cm)", unit: "°C", group: "その他", delta: { src: "temperature_2m_mean", type: "add" },
+    agg: [A("mean", "平均"), A("max", "最高"), A("min", "最低")] },
+  { key: "soil_moisture_0_to_7cm", label: "土壌水分(0-7cm)", unit: "m³/m³", group: "その他", agg: [A("mean", "平均")] },
+  { key: "vapour_pressure", label: "水蒸気圧", unit: "hPa", group: "派生（気温・湿度などから計算）", derived: true, needs: ["temperature_2m", "relative_humidity_2m"], agg: [A("mean", "平均")] },
+  { key: "absolute_humidity", label: "絶対湿度", unit: "g/m³", group: "派生（気温・湿度などから計算）", derived: true, needs: ["temperature_2m", "relative_humidity_2m"], agg: [A("mean", "平均")] },
+  { key: "rain_flag", label: "降雨判定(1/0)", unit: "-", group: "派生（気温・湿度などから計算）", derived: true, needs: ["precipitation"], agg: [A("sum", "降雨時間", { unit: "h" })] },
+];
+const VAR = Object.fromEntries(VARS.map(v => [v.key, v]));
+
+/* 極値の指標（src: daily = 日別値で検索 / hourly = 毎時値で検索） */
+const METRICS = {
+  precip_day:  { label: "日降水量の最大",       src: "daily", dvars: ["precipitation_sum"],  hvar: "precipitation",  dailyCol: "precipitation_sum",  unit: "mm",  dir: "max", scen: "ratio" },
+  precip_hour: { label: "1時間降水量の最大",     src: "hourly",                               hvar: "precipitation",  dailyCol: "precipitation_max",  unit: "mm",  dir: "max", scen: "ratio" },
+  precip_nday: { label: "連続n日降水量の最大",   src: "daily", dvars: ["precipitation_sum"],  hvar: "precipitation",  dailyCol: "precipitation_sum",  unit: "mm",  dir: "max", scen: "ratio", nday: true },
+  tmax:        { label: "日最高気温の最高",      src: "daily", dvars: ["temperature_2m_max"], hvar: "temperature_2m", dailyCol: "temperature_2m_max", unit: "°C",  dir: "max", scen: "shift" },
+  tmin:        { label: "日最低気温の最低",      src: "daily", dvars: ["temperature_2m_min"], hvar: "temperature_2m", dailyCol: "temperature_2m_min", unit: "°C",  dir: "min", scen: "shift" },
+  dtr:         { label: "気温の日較差の最大（温度応力）", src: "daily", dvars: ["temperature_2m_max", "temperature_2m_min"], calc: v => (v[0] == null || v[1] == null ? null : v[0] - v[1]),
+                 hvar: "temperature_2m", dailyCol: "temperature_2m_max", unit: "°C", dir: "max", scen: null },
+  rhmin:       { label: "日最小湿度の最低（乾燥）", src: "daily", dvars: ["relative_humidity_2m_min"], hvar: "relative_humidity_2m", dailyCol: "relative_humidity_2m_min", unit: "%", dir: "min", scen: null },
+  wind:        { label: "日最大風速の最大",      src: "daily", dvars: ["wind_speed_10m_max"], hvar: "wind_speed_10m", dailyCol: "wind_speed_10m_max", unit: "m/s", dir: "max", scen: "ratio" },
+  gust:        { label: "最大瞬間風速の最大",    src: "daily", dvars: ["wind_gusts_10m_max"], hvar: "wind_gusts_10m", dailyCol: "wind_gusts_10m_max", unit: "m/s", dir: "max", scen: "ratio" },
+};
+
+/* 代表年の選び方 */
+const REP_CRITERIA = {
+  average: { label: "平均的な年（月平均気温・湿度・降水量が平年に最も近い）" },
+  hot:     { label: "年平均気温が最も高い年（中性化・塩害の進行が速い側）", stat: "tmean", dir: "max" },
+  cold:    { label: "年平均気温が最も低い年", stat: "tmean", dir: "min" },
+  ft:      { label: "凍結融解日数が最も多い年（凍害）", stat: "ftDays", dir: "max" },
+  wet:     { label: "年降水量が最も多い年", stat: "precip", dir: "max" },
+  dry:     { label: "年平均湿度が最も低い年（乾燥収縮・中性化）", stat: "rh", dir: "min" },
+  humid:   { label: "年平均湿度が最も高い年", stat: "rh", dir: "max" },
+  solar:   { label: "年日射量が最も多い年", stat: "rad", dir: "max" },
+};
+
+/* 代表年の判定に使う日別要素 */
+const REP_DV = ["temperature_2m_mean", "temperature_2m_max", "temperature_2m_min", "relative_humidity_2m_mean", "precipitation_sum", "shortwave_radiation_sum", "wind_speed_10m_mean"];
+
+/* 年統計の項目（劣化評価の目安） */
+const STAT_COLS = [
+  { key: "days", label: "日数", d: 0 },
+  { key: "tmean", label: "平均気温[°C]", d: 1 }, { key: "tmax", label: "最高気温[°C]", d: 1 }, { key: "tmin", label: "最低気温[°C]", d: 1 },
+  { key: "rh", label: "平均湿度[%]", d: 1 }, { key: "precip", label: "降水量[mm]", d: 0 }, { key: "wetDays", label: "降水日数(≥1mm)", d: 0 },
+  { key: "ftDays", label: "凍結融解日数", d: 0 }, { key: "frostDays", label: "冬日数(最低<0°C)", d: 0 }, { key: "hotDays", label: "真夏日数(最高≥30°C)", d: 0 },
+  { key: "rad", label: "日射量[MJ/m²]", d: 0 }, { key: "wind", label: "平均風速[m/s]", d: 2 },
+];
+
+/* =====================================================================
+ * 状態・ユーティリティ
+ * ===================================================================== */
+const state = { structures: [], selected: null, markers: new Map(), chart: null, last: null, repCtx: null, modelTouched: false, pointMarker: null };
+const $ = id => document.getElementById(id);
+const getRadio = name => document.querySelector(`input[name=${name}]:checked`).value;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (v, d = 1) => (v == null || Number.isNaN(v) ? "" : (Math.round(v * 10 ** d) / 10 ** d).toFixed(d));
+const mean = xs => { const a = xs.filter(x => x != null); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : null; };
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const finiteOrNull = v => (Number.isFinite(v) ? v : null);
+function setStatus(msg, cls = "") { const el = $("status"); el.textContent = msg; el.className = cls; }
+
+const todayJST = () => new Date().toLocaleDateString("sv-SE", { timeZone: TZ });
+function addDays(d, n) { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+function addYears(d, n) {
+  const [y, m, dd] = d.split("-").map(Number);
+  const t = new Date(Date.UTC(y + n, m - 1, dd));
+  if (t.getUTCMonth() !== m - 1) t.setUTCDate(0);
+  return t.toISOString().slice(0, 10);
+}
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+const minD = (a, b) => (a < b ? a : b), maxD = (a, b) => (a > b ? a : b);
+const lastArchiveDay = () => addDays(todayJST(), -ARCHIVE_LAG);
+function lastCompleteYear() { const l = lastArchiveDay(), y = Number(l.slice(0, 4)); return l >= `${y}-12-31` ? y : y - 1; }
+function haversineKm(a, b, c, d) {
+  const r = Math.PI / 180, dLat = (c - a) * r, dLon = (d - b) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+const monthOf = d => Number(d.slice(5, 7));
+
+/* =====================================================================
+ * 構造物データ
+ * ===================================================================== */
+function addDataset(doc, srcName) {
+  if (!doc || !Array.isArray(doc.structures)) throw new Error(`${srcName}: structures 配列がありません`);
+  const meta = doc.meta || {}, ids = new Set(state.structures.map(s => s.id));
+  let n = 0;
+  for (const s of doc.structures) {
+    if (s.name == null || typeof s.lat !== "number" || typeof s.lon !== "number") continue;
+    const id = s.id || `${srcName}-${n}`;
+    if (ids.has(id)) continue;
+    ids.add(id); state.structures.push({ ...s, id, _meta: meta }); n++;
+  }
+  updateTypeFilter(); renderList(); renderMarkers();
+  return n;
+}
+async function loadDefault() {
+  for (const f of DATA_FILES) {
+    try {
+      const res = await fetch(f);
+      if (!res.ok) throw new Error(res.status);
+      setStatus(`${f} から ${addDataset(await res.json(), f)} 件読み込みました。`);
+    } catch (e) {
+      setStatus(`${f} を自動で読み込めませんでした。「JSONを追加読み込み…」からファイルを選ぶか、「任意の地点」を使ってください。`, "err");
+    }
+  }
+}
+$("fileInput").addEventListener("change", async e => {
+  for (const file of e.target.files) {
+    try { setStatus(`${file.name} から ${addDataset(JSON.parse(await file.text()), file.name)} 件追加しました。`, "ok"); }
+    catch (err) { setStatus(`${file.name}: 読み込めませんでした（${err.message}）`, "err"); }
+  }
+});
+function updateTypeFilter() {
+  const sel = $("typeFilter"), cur = sel.value, types = [...new Set(state.structures.map(s => s.type || "other"))];
+  sel.innerHTML = `<option value="">すべて</option>` + types.map(t => `<option value="${esc(t)}">${esc(TYPE_LABEL[t] || t)}</option>`).join("");
+  sel.value = types.includes(cur) ? cur : "";
+}
+function filtered() {
+  const q = $("q").value.trim().toLowerCase(), t = $("typeFilter").value;
+  return state.structures.filter(s => {
+    if (t && (s.type || "other") !== t) return false;
+    if (!q) return true;
+    const vals = [s.name, ...(s.aliases || []), s.address, ...Object.values(s.attributes || {}).flat()];
+    return vals.some(x => x != null && String(x).toLowerCase().includes(q));
+  });
+}
+function renderList() {
+  const items = filtered(), shown = items.slice(0, 300);
+  $("list").innerHTML = shown.map(s =>
+    `<li data-id="${esc(s.id)}" class="${state.selected && state.selected.id === s.id ? "sel" : ""}" tabindex="0">
+       ${esc(s.name)} <span class="sub">${esc(TYPE_LABEL[s.type] || s.type || "")}</span><br><span class="sub">${esc(s.address || "")}</span></li>`).join("");
+  $("listInfo").textContent = `${items.length} 件` + (items.length > shown.length ? `（先頭 ${shown.length} 件を表示）` : "");
+}
+$("list").addEventListener("click", e => { const li = e.target.closest("li"); if (li) select(li.dataset.id); });
+$("list").addEventListener("keydown", e => { if (e.key === "Enter") { const li = e.target.closest("li"); if (li) select(li.dataset.id); } });
+$("q").addEventListener("input", renderList);
+$("typeFilter").addEventListener("change", renderList);
+
+function builtYear(s) { const y = s && s.attributes && (s.attributes["竣工年度"] ?? s.attributes["竣工年"] ?? s.attributes["供用開始年"]); return Number.isFinite(Number(y)) && Number(y) > 1800 ? Number(y) : null; }
+
+function select(id) {
+  const s = state.structures.find(x => x.id === id);
+  if (!s) return;
+  state.selected = s;
+  renderList();
+  const rows = [["種別", TYPE_LABEL[s.type] || s.type], ["所在地", s.address], ["緯度・経度", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`]];
+  for (const [k, v] of Object.entries(s.attributes || {})) rows.push([k, Array.isArray(v) ? v.join("・") : v]);
+  $("detail").innerHTML = `<h3>${esc(s.name)}</h3><table class="kv">` +
+    rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v == null || v === "" ? "—" : esc(v)}</td></tr>`).join("") + `</table>` +
+    (s._meta && s._meta.source ? `<p class="muted">出典：${esc(s._meta.source)}</p>` : "");
+  for (const [mid, m] of state.markers) m.setStyle(mid === id ? { radius: 9, color: "#1f6feb", fillColor: "#1f6feb", fillOpacity: .9 } : { radius: 5, color: "#555", fillColor: "#888", fillOpacity: .6 });
+  const mk = state.markers.get(id); if (mk) mk.bringToFront();
+  map.setView([s.lat, s.lon], Math.max(map.getZoom(), 11));
+  gridLayer.clearLayers();
+  const by = builtYear(s);
+  $("quickBuilt").classList.toggle("hidden", !by);
+  if (by) $("quickBuilt").textContent = `竣工年度（${by}）〜現在`;
+}
+
+function getSite() {
+  if (getRadio("site") === "structure") {
+    if (!state.selected) throw new Error("構造物を選んでください（または「任意の地点」を使ってください）。");
+    return state.selected;
+  }
+  const lat = Number($("pLat").value), lon = Number($("pLon").value);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error("緯度・経度を正しく入力してください。");
+  const name = $("pName").value.trim() || `任意地点（${lat.toFixed(4)}, ${lon.toFixed(4)}）`;
+  return { id: "point", type: "point", name, lat, lon, address: "", attributes: {}, _meta: null };
+}
+
+/* =====================================================================
+ * 地図
+ * ===================================================================== */
+const map = L.map("map").setView([33.27, 130.2], 9);
+const gsi = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+  maxZoom: 18, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>' }).addTo(map);
+const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
+L.control.layers({ "地理院タイル（淡色）": gsi, "OpenStreetMap": osm }).addTo(map);
+const structLayer = L.layerGroup().addTo(map), gridLayer = L.layerGroup().addTo(map);
+
+function renderMarkers() {
+  structLayer.clearLayers(); state.markers.clear();
+  for (const s of state.structures) {
+    const m = L.circleMarker([s.lat, s.lon], { radius: 5, color: "#555", weight: 1, fillColor: "#888", fillOpacity: .6 })
+      .bindTooltip(s.name).on("click", () => { if (getRadio("site") === "structure") select(s.id); });
+    m.addTo(structLayer); state.markers.set(s.id, m);
+  }
+}
+function updatePointMarker() {
+  const lat = Number($("pLat").value), lon = Number($("pLon").value);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  if (!state.pointMarker) state.pointMarker = L.marker([lat, lon]).addTo(map);
+  else state.pointMarker.setLatLng([lat, lon]);
+}
+map.on("click", e => {
+  if (getRadio("site") !== "point") return;
+  $("pLat").value = e.latlng.lat.toFixed(5); $("pLon").value = e.latlng.lng.toFixed(5);
+  updatePointMarker(); gridLayer.clearLayers();
+});
+["pLat", "pLon"].forEach(id => $(id).addEventListener("input", updatePointMarker));
+
+/* =====================================================================
+ * UI 初期化
+ * ===================================================================== */
+(() => {
+  const groups = [...new Set(VARS.map(v => v.group))];
+  $("vars").innerHTML = groups.map(g => `<div class="vgroup"><div class="gname">${esc(g)}</div><div class="vars">` +
+    VARS.filter(v => v.group === g).map(v => `<label><input type="checkbox" value="${v.key}" ${v.def ? "checked" : ""}> ${esc(v.label)}</label>`).join("") + `</div></div>`).join("");
+  $("model").innerHTML = MODELS.map(m => `<option value="${m.v}">${esc(m.label)}</option>`).join("");
+  $("cmodel").innerHTML = CLIMATE_MODELS.map(m => `<option value="${m.v}">${esc(m.label)}</option>`).join("");
+  $("metric").innerHTML = Object.entries(METRICS).map(([k, m]) => `<option value="${k}">${esc(m.label)}</option>`).join("");
+  $("repCrit").innerHTML = Object.entries(REP_CRITERIA).map(([k, c]) => `<option value="${k}">${esc(c.label)}</option>`).join("");
+  $("months").innerHTML = Array.from({ length: 12 }, (_, i) => `<label><input type="checkbox" value="${i + 1}" checked> ${i + 1}月</label>`).join("");
+  const t = todayJST(), ly = lastCompleteYear();
+  $("end").value = addDays(t, -1); $("start").value = addDays(t, -7);
+  $("dBaseStart").value = `${ly}-01-01`; $("dBaseEnd").value = `${ly}-12-31`;
+})();
+
+const getModel = () => MODELS.find(m => m.v === $("model").value);
+function getYears() {
+  const v = $("years").value;
+  return v === "custom" ? clamp(parseInt($("yearsCustom").value, 10) || 20, 5, 80) : parseInt(v, 10);
+}
+function getMonths() {
+  const ms = [...document.querySelectorAll("#months input:checked")].map(i => Number(i.value));
+  return ms.length === 12 || ms.length === 0 ? null : new Set(ms);
+}
+function updateUI() {
+  const mode = getRadio("mode"), site = getRadio("site");
+  $("structBox").classList.toggle("hidden", site !== "structure");
+  $("pointBox").classList.toggle("hidden", site !== "point");
+  if (site === "point") updatePointMarker(); else if (state.pointMarker) { state.pointMarker.remove(); state.pointMarker = null; }
+  document.querySelectorAll(".modebox").forEach(b => b.classList.toggle("hidden", b.id !== `box-${mode}`));
+  if (!state.modelTouched) $("model").value = mode === "period" ? "best_match" : "era5";
+  const raw = mode === "future" && getRadio("futMethod") === "raw";
+  $("deltaBox").classList.toggle("hidden", raw); $("rawBox").classList.toggle("hidden", !raw);
+  const hourly = document.querySelector("input[name=interval][value=hourly]");
+  hourly.disabled = raw;
+  if (raw && hourly.checked) document.querySelector("input[name=interval][value=daily]").checked = true;
+  const t = todayJST(), lastArc = lastArchiveDay();
+  $("periodHint").textContent = `取得できる期間：${getModel().min} 〜 ${addDays(t, FORECAST_AHEAD)}。${lastArc} までは再解析値、それより後は予報モデルの値です。`;
+  $("modelHint").textContent = getModel().hint;
+  const m = METRICS[$("metric").value];
+  $("ndayRow").classList.toggle("hidden", !m.nday);
+  $("scenario").disabled = !m.scen;
+  const N = getYears();
+  $("extremeHint").textContent = `再解析値（${getModel().label}）の ${addDays(addYears(lastArc, -N), 1)} 〜 ${lastArc} から探します。` +
+    (m.scen ? "" : "この指標では想定系列は作れません。") + (N >= 30 ? "長期間の取得は Open-Meteo の無料枠を多く消費するので、同じ条件の繰り返しは避けてください。" : "");
+  const ms = getMonths();
+  $("monthSummary").textContent = ms ? [...ms].sort((a, b) => a - b).map(x => x + "月").join("・") : "すべての月";
+  $("intervalHint").textContent = raw ? "気候モデルの日別値は毎時を選べません（差分法なら毎時も出せます）。" : "月別値は日別値の月平均（降水量・日射量などは月合計）です。";
+}
+document.querySelectorAll("input[name=mode], input[name=site], input[name=futMethod], input[name=interval]").forEach(r => r.addEventListener("change", updateUI));
+$("model").addEventListener("change", () => { state.modelTouched = true; updateUI(); });
+["metric", "yearsCustom"].forEach(id => $(id).addEventListener("input", updateUI));
+$("years").addEventListener("change", () => { $("yearsCustom").classList.toggle("hidden", $("years").value !== "custom"); updateUI(); });
+$("months").addEventListener("change", updateUI);
+document.querySelectorAll("[data-months]").forEach(b => b.addEventListener("click", () => {
+  const set = b.dataset.months === "all" ? null : new Set(b.dataset.months.split(",").map(Number));
+  document.querySelectorAll("#months input").forEach(i => { i.checked = !set || set.has(Number(i.value)); });
+  updateUI();
+}));
+document.querySelectorAll("[data-quick]").forEach(b => b.addEventListener("click", () => {
+  const t = todayJST(), k = b.dataset.quick;
+  if (k === "fc") { $("start").value = t; $("end").value = addDays(t, FORECAST_AHEAD); }
+  else if (k === "lastyear") { const y = Number(t.slice(0, 4)) - 1; $("start").value = `${y}-01-01`; $("end").value = `${y}-12-31`; }
+  else if (k === "10y") { $("end").value = lastArchiveDay(); $("start").value = addDays(addYears(lastArchiveDay(), -10), 1); }
+  else if (k === "built") { const y = builtYear(state.selected); $("start").value = maxD(`${y}-04-01`, getModel().min); $("end").value = lastArchiveDay(); }
+  else { $("end").value = addDays(t, -1); $("start").value = addDays(t, -Number(k)); }
+}));
+
+function readOpts() {
+  const vars = [...document.querySelectorAll("#vars input:checked")].map(i => i.value);
+  if (!vars.length) throw new Error("気象要素を1つ以上選んでください。");
+  return {
+    mode: getRadio("mode"), interval: getRadio("interval"), dayConv: $("dayConv").value, months: getMonths(), vars,
+    model: getModel(), rainThr: Number($("rainThr").value) || 0,
+    interp: $("interp").checked, interpMax: clamp(parseInt($("interpMax").value, 10) || 6, 1, 72),
+    repeat: clamp(parseInt($("repeat").value, 10) || 1, 1, 100), elapsed: $("elapsed").checked,
+    csvHeader: $("csvHeader").value, csvComments: $("csvComments").checked,
+  };
+}
+/** 取得が必要な毎時要素（派生要素の材料を含む） */
+function fetchVarsFor(vars) {
+  const s = new Set();
+  for (const v of vars) { if (VAR[v].derived) VAR[v].needs.forEach(n => s.add(n)); else s.add(v); }
+  return [...s];
+}
+
+/* =====================================================================
+ * Open-Meteo 取得（利用回数の記録・速度制御・ブラウザ保存）
+ * ===================================================================== */
+// 無料枠（非商用）の上限と、このツールが止める安全側の値
+const LIMITS = [
+  { key: "min", label: "1分", ms: 60e3, limit: 600, safe: 500 },
+  { key: "hour", label: "1時間", ms: 3600e3, limit: 5000, safe: 4500 },
+  { key: "day", label: "24時間", ms: 86400e3, limit: 10000, safe: 9000 },
+  { key: "month", label: "30日", ms: 30 * 86400e3, limit: 300000, safe: 280000 },
+];
+const MIN_INTERVAL_MS = 300;   // リクエストの最小間隔
+const MAX_REQ_WEIGHT = 200;    // 1リクエストあたりの消費回数の上限（これを超える期間は分割）
+const SHORT_SPAN_DAYS = 14;    // これより短い取得は月単位にそろえず、そのまま取得（保存しない）
+const CONFIRM_CALLS = 300;     // これを超える取得は確認する
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/** 消費回数の見積もり。公式の説明（10要素・2週間を超えると複数回分）から安全側に計算する。 */
+const callWeight = (days, nv) => Math.max(1, nv / 10) * Math.max(1, days / 14);
+
+/* ---------- 利用量の記録（このブラウザの localStorage） ---------- */
+const Usage = {
+  KEY: "om-usage-v1", log: [],
+  load() { try { this.log = JSON.parse(localStorage.getItem(this.KEY) || "[]"); } catch (_) { this.log = []; } this.prune(); },
+  save() { try { localStorage.setItem(this.KEY, JSON.stringify(this.log)); } catch (_) { /* 保存できなくても動作は続ける */ } },
+  prune() { const t = Date.now() - LIMITS[3].ms; this.log = this.log.filter(e => e[0] > t); },
+  add(w) { this.log.push([Date.now(), Math.round(w * 100) / 100]); this.prune(); this.save(); },
+  used(ms, now = Date.now()) { let s = 0; for (const [t, w] of this.log) if (t > now - ms) s += w; return s; },
+  /** w 回分を追加しても安全側の上限を超えなくなるまでの待ち時間（ms） */
+  waitFor(L, w, now = Date.now()) {
+    let used = this.used(L.ms, now);
+    if (used + w <= L.safe) return 0;
+    for (const [t, ww] of this.log.filter(e => e[0] > now - L.ms).sort((a, b) => a[0] - b[0])) {
+      used -= ww;
+      if (used + w <= L.safe) return t + L.ms - now + 500;
+    }
+    return L.ms;
+  },
+};
+const Session = { spent: 0, saved: 0, reset() { this.spent = 0; this.saved = 0; } };
+
+/* ---------- 速度制御 ---------- */
+let lastReqAt = 0;
+async function throttle(w) {
+  // 1時間・24時間・30日の上限に近い場合は待たずに止める（取得済みの分は保存されている）
+  for (const L of LIMITS.slice(1)) {
+    const wait = Usage.waitFor(L, w);
+    if (wait > 0) {
+      const at = new Date(Date.now() + wait).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      throw new Error(`このブラウザからの利用量が Open-Meteo の${L.label}あたりの上限（${L.limit.toLocaleString()} 回）に近づいたため、取得を止めました。${at} ごろから再開できます。` +
+        (Store.usable ? "ここまでに取得した分はブラウザに保存されているので、再実行すると続きから取得します。" : ""));
+    }
+  }
+  // 1分あたりの上限と最小間隔は、待ってから送る
+  let wait;
+  while ((wait = Math.max(Usage.waitFor(LIMITS[0], w), lastReqAt + MIN_INTERVAL_MS - Date.now())) > 0) {
+    if (wait > 1000) setStatus(`Open-Meteo の1分あたりの上限を超えないよう待機中…（あと約 ${Math.ceil(wait / 1000)} 秒）`);
+    await sleep(Math.min(wait, 1000));
+  }
+  lastReqAt = Date.now();
+}
+
+/* ---------- 通信 ---------- */
+const memCache = new Map(), inflight = new Map();
+async function fetchOM(base, params, w, { ttl = Infinity, mem = true } = {}) {
+  const url = base + "?" + new URLSearchParams(params).toString();
+  const hit = memCache.get(url);
+  if (hit && Date.now() - hit.t < ttl) { Session.saved += w; return hit.body; }
+  if (inflight.has(url)) return inflight.get(url);
+  const p = (async () => {
+    let res, body;
+    for (let attempt = 0; ; attempt++) {
+      await throttle(w);
+      res = await fetch(url);
+      Usage.add(w); Session.spent += w; updateUsageUI();
+      body = null;
+      try { body = await res.json(); } catch (_) { /* 非 JSON */ }
+      if (res.status !== 429 || attempt >= 1) break;
+      // 他の人（同じネットワーク）の利用などで上限に達した場合に備え、1回だけ待って再試行する
+      for (let s = 65; s > 0; s--) { setStatus(`Open-Meteo の利用回数の上限に達したため待機中…（あと ${s} 秒で再試行）`); await sleep(1000); }
+    }
+    if (!res.ok || (body && body.error)) {
+      if (res.status === 429) throw new Error("Open-Meteo の利用回数の上限に達しました（同じネットワークの他の利用も含めて数えられます）。時間をおいてから再度お試しください。");
+      throw new Error(`Open-Meteo エラー（${res.status}）：${body && body.reason ? body.reason : res.statusText}`);
+    }
+    if (mem) memCache.set(url, { t: Date.now(), body });
+    return body;
+  })();
+  inflight.set(url, p);
+  try { return await p; } finally { inflight.delete(url); }
+}
+function baseParams(site, tz = true) {
+  const p = { latitude: site.lat.toFixed(5), longitude: site.lon.toFixed(5), wind_speed_unit: "ms" };
+  if (tz) p.timezone = TZ;
+  const el = $("elev").value.trim();
+  if (el !== "" && !Number.isNaN(Number(el))) p.elevation = Number(el);
+  return p;
+}
+
+/* ---------- ブラウザ保存（IndexedDB） ----------
+ * 地点・モデル・要素・月ごとに、値だけを Float32Array で保存する（毎時1要素1か月で約3KB）。
+ * 日時は月と間隔から復元する。上限を超えたら、最近使っていないものから削除する。 */
+const Store = {
+  db: null, idx: new Map(), enabled: true, capMB: 50,
+  async init() {
+    try { this.enabled = localStorage.getItem("om-cache-enabled") !== "0"; this.capMB = Number(localStorage.getItem("om-cache-cap")) || 50; } catch (_) { /* 既定値 */ }
+    if (!("indexedDB" in window)) return;
+    try {
+      this.db = await new Promise((res, rej) => {
+        const r = indexedDB.open("weather-tool-om-cache", 1);
+        r.onupgradeneeded = () => { r.result.createObjectStore("data"); r.result.createObjectStore("idx"); };
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("blocked"));
+      });
+      const all = await new Promise((res, rej) => { const q = this.db.transaction("idx").objectStore("idx").getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+      for (const rec of all) this.idx.set(rec.k, rec);
+    } catch (e) { console.warn("IndexedDB を使えません（メモリ内のみで動作）:", e); this.db = null; }
+  },
+  get usable() { return !!this.db && this.enabled; },
+  done(tx) { return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); }); },
+  fresh(k, needUpto) { const r = this.idx.get(k); return !!r && r.upto >= needUpto && (!r.exp || r.exp > Date.now()); },
+  bytes() { let s = 0; for (const r of this.idx.values()) s += r.bytes; return s; },
+  async getMany(keys) {
+    const tx = this.db.transaction(["data", "idx"], "readwrite"), ds = tx.objectStore("data"), is = tx.objectStore("idx"), out = new Map(), now = Date.now();
+    for (const k of keys) {
+      const q = ds.get(k); q.onsuccess = () => out.set(k, q.result);
+      const r = this.idx.get(k); if (r) { r.last = now; is.put(r, k); }
+    }
+    await this.done(tx);
+    return out;
+  },
+  async putMany(items) {
+    const tx = this.db.transaction(["data", "idx"], "readwrite"), ds = tx.objectStore("data"), is = tx.objectStore("idx"), now = Date.now();
+    for (const it of items) {
+      const rec = { k: it.k, upto: it.upto, exp: it.exp, meta: it.meta, bytes: it.v.byteLength + 150, last: now };
+      ds.put(it.v, it.k); is.put(rec, it.k); this.idx.set(it.k, rec);
+    }
+    await this.done(tx);
+    await this.evict();
+  },
+  async evict() {
+    const cap = this.capMB * 1e6; let total = this.bytes();
+    if (total <= cap) return;
+    const del = [];
+    for (const r of [...this.idx.values()].sort((a, b) => a.last - b.last)) { if (total <= cap * 0.8) break; total -= r.bytes; del.push(r.k); }
+    await this.remove(del);
+  },
+  async remove(keys) {
+    const tx = this.db.transaction(["data", "idx"], "readwrite"), ds = tx.objectStore("data"), is = tx.objectStore("idx");
+    for (const k of keys) { ds.delete(k); is.delete(k); this.idx.delete(k); }
+    await this.done(tx);
+  },
+  async clear() {
+    if (!this.db) return;
+    const tx = this.db.transaction(["data", "idx"], "readwrite");
+    tx.objectStore("data").clear(); tx.objectStore("idx").clear(); this.idx.clear();
+    await this.done(tx);
+  },
+};
+const storeReady = Store.init();
+
+/* ---------- 期間を月単位で扱うための補助 ---------- */
+function monthsBetween(start, end) {
+  const out = []; let y = Number(start.slice(0, 4)), m = Number(start.slice(5, 7));
+  const ey = Number(end.slice(0, 4)), em = Number(end.slice(5, 7));
+  while (y < ey || (y === ey && m <= em)) { out.push(`${y}-${String(m).padStart(2, "0")}`); if (++m > 12) { m = 1; y++; } }
+  return out;
+}
+const monthFirst = ym => `${ym}-01`;
+const monthLast = ym => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+function timesFor(kind, from, to) {
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    if (kind === "daily") out.push(d); else for (let h = 0; h < 24; h++) out.push(`${d}T${String(h).padStart(2, "0")}:00`);
+  }
+  return out;
+}
+const API_URL = { archive: ARCHIVE_URL, forecast: FORECAST_URL, climate: CLIMATE_URL };
+function specParams(spec) { const p = baseParams(spec.site, spec.api !== "climate"); if (spec.api !== "forecast") p.models = spec.model; return p; }
+function locKey(spec) { const p = specParams(spec); return [spec.api, spec.kind, p.latitude, p.longitude, p.elevation ?? "", spec.model || "", p.timezone || "UTC"].join("|"); }
+const availEnd = spec => (spec.api === "archive" ? lastArchiveDay() : spec.api === "climate" ? `${CLIMATE_MAX}-12-31` : "9999-12-31");
+function expiryFor(spec, upto) {
+  if (spec.api === "climate") return null;                                   // 気候モデルは変わらない
+  return upto < addDays(todayJST(), -90) ? null : Date.now() + 7 * 86400e3;  // 直近 3 か月の再解析値は暫定値が更新されうるので 1 週間
+}
+
+/** 取得計画：保存済みでない部分を、要素の組み合わせが同じ連続した月にまとめ、消費回数の上限で分割する */
+function planSpec(spec) {
+  const days = daysBetween(spec.start, spec.end) + 1, full = callWeight(days, spec.vars.length);
+  if (spec.api === "forecast" || !Store.usable || days < SHORT_SPAN_DAYS) return { direct: true, reqs: [{ s: spec.start, e: spec.end, vars: spec.vars, w: full }], full };
+  const loc = locKey(spec), ae = availEnd(spec), months = monthsBetween(spec.start, spec.end);
+  const miss = months.map(ym => spec.vars.filter(v => !Store.fresh(`${loc}|${v}|${ym}`, minD(monthLast(ym), spec.end))));
+  const maxDays = nv => Math.min(spec.kind === "hourly" ? 1826 : 36500, Math.floor(MAX_REQ_WEIGHT * 14 / Math.max(1, nv / 10)));
+  const reqs = [];
+  for (let i = 0; i < months.length;) {
+    if (!miss[i].length) { i++; continue; }
+    const key = miss[i].join(","), s = monthFirst(months[i]);
+    let j = i, e = null;
+    while (j < months.length && miss[j].join(",") === key) {
+      const ne = minD(monthLast(months[j]), ae);
+      if (j > i && daysBetween(s, ne) + 1 > maxDays(miss[i].length)) break;
+      e = ne; j++;
+    }
+    reqs.push({ s, e, vars: miss[i], months: months.slice(i, j), w: callWeight(daysBetween(s, e) + 1, miss[i].length) });
+    i = j;
+  }
+  return { direct: false, reqs, full, loc, months };
+}
+
+/** 時系列の取得（保存済みの部分は読み出し、足りない部分だけ取得して保存する） */
+async function getSeries(spec) {
+  const plan = planSpec(spec), out = { time: [], values: Object.fromEntries(spec.vars.map(v => [v, []])), grid: null };
+  const pick = (blk, v) => blk[v] ?? blk[`${v}_${spec.model}`] ?? null;
+  const what = `${API_LABEL[spec.api]}の${spec.kind === "hourly" ? "毎時" : "日別"}データ`;
+  if (plan.direct) {
+    setStatus(`${what}を取得中…（${spec.start}〜${spec.end}）`);
+    const d = await fetchOM(API_URL[spec.api], { ...specParams(spec), start_date: spec.start, end_date: spec.end, [spec.kind]: spec.vars.join(",") }, plan.full,
+      { ttl: spec.api === "forecast" ? 3600e3 : Infinity });
+    const blk = d[spec.kind] || {}, n = (blk.time || []).length;
+    out.time = blk.time || [];
+    for (const v of spec.vars) out.values[v] = pick(blk, v) || new Array(n).fill(null);
+    out.grid = { api: spec.api, lat: d.latitude, lon: d.longitude, elevation: d.elevation, model: spec.api === "forecast" ? "best_match" : spec.model };
+    return out;
+  }
+  Session.saved += Math.max(0, plan.full - plan.reqs.reduce((s, r) => s + r.w, 0));
+  const fresh = new Map(); let meta = null;
+  for (let i = 0; i < plan.reqs.length; i++) {
+    const r = plan.reqs[i];
+    setStatus(`${what}を取得中…（${i + 1}/${plan.reqs.length}：${r.s}〜${r.e}）`);
+    const d = await fetchOM(API_URL[spec.api], { ...specParams(spec), start_date: r.s, end_date: r.e, [spec.kind]: r.vars.join(",") }, r.w, { mem: false });
+    meta = { lat: d.latitude, lon: d.longitude, elevation: d.elevation };
+    const blk = d[spec.kind] || {}, times = blk.time || [], expected = timesFor(spec.kind, r.s, r.e);
+    if (times.length !== expected.length || times[0] !== expected[0]) throw new Error("Open-Meteo の応答の形式が想定と異なります。「7. 通信と保存」で保存をオフにして再度お試しください。");
+    const items = [], per = spec.kind === "hourly" ? 24 : 1;
+    let off = 0;
+    for (const ym of r.months) {
+      const upto = minD(monthLast(ym), r.e), n = (daysBetween(monthFirst(ym), upto) + 1) * per;
+      for (const v of r.vars) {
+        const src = pick(blk, v), arr = new Float32Array(n);
+        for (let q = 0; q < n; q++) { const x = src ? src[off + q] : null; arr[q] = x == null ? NaN : x; }
+        const k = `${plan.loc}|${v}|${ym}`;
+        fresh.set(k, arr);
+        items.push({ k, v: arr, upto, meta, exp: expiryFor(spec, upto) });
+      }
+      off += n;
+    }
+    try { await Store.putMany(items); } catch (e) { console.warn("保存に失敗しました:", e); }
+  }
+  // 組み立て
+  const need = [];
+  for (const ym of plan.months) for (const v of spec.vars) { const k = `${plan.loc}|${v}|${ym}`; if (!fresh.has(k)) need.push(k); }
+  const stored = need.length ? await Store.getMany(need) : new Map();
+  const per = spec.kind === "hourly" ? 24 : 1;
+  for (const ym of plan.months) {
+    const from = maxD(monthFirst(ym), spec.start), to = minD(monthLast(ym), spec.end);
+    const o0 = daysBetween(monthFirst(ym), from) * per, n = (daysBetween(from, to) + 1) * per;
+    for (const t of timesFor(spec.kind, from, to)) out.time.push(t);
+    for (const v of spec.vars) {
+      const k = `${plan.loc}|${v}|${ym}`, arr = fresh.get(k) || stored.get(k), dst = out.values[v];
+      if (!arr || arr.length < o0 + n) throw new Error("保存データの読み込みに失敗しました。「7. 通信と保存」で保存データを削除してから再度お試しください。");
+      for (let q = 0; q < n; q++) { const x = arr[o0 + q]; dst.push(Number.isNaN(x) ? null : Math.round(x * 1000) / 1000); }
+    }
+    meta = meta || (Store.idx.get(`${plan.loc}|${spec.vars[0]}|${ym}`) || {}).meta;
+  }
+  if (meta) out.grid = { api: spec.api, ...meta, model: spec.model };
+  return out;
+}
+
+/** 毎時の時系列。過去は再解析（archive）、直近と未来は予報（forecast）。 */
+async function getHourlySeries(site, start, end, vars, model, allowForecast) {
+  const lastArc = lastArchiveDay(), parts = [];
+  if (start <= lastArc) parts.push({ api: "archive", s: start, e: minD(end, lastArc) });
+  if (end > lastArc) {
+    if (!allowForecast) throw new Error(`${lastArc} より後は再解析値がありません。`);
+    parts.push({ api: "forecast", s: maxD(start, addDays(lastArc, 1)), e: end });
+  }
+  const out = { time: [], values: Object.fromEntries(vars.map(v => [v, []])), source: [], grids: [], vars: [...vars] };
+  for (const p of parts) {
+    const r = await getSeries({ api: p.api, kind: "hourly", site, start: p.s, end: p.e, vars, model });
+    out.time = out.time.concat(r.time);
+    for (const v of vars) out.values[v] = out.values[v].concat(r.values[v]);
+    out.source = out.source.concat(new Array(r.time.length).fill(API_LABEL[p.api]));
+    if (r.grid) out.grids.push(r.grid);
+  }
+  out.missingVars = vars.filter(v => out.values[v].every(x => x == null));
+  return out;
+}
+
+/** 日別値（再解析または気候モデル） */
+async function getDaily(api, site, start, end, dvars, model) {
+  const r = await getSeries({ api, kind: "daily", site, start, end, vars: dvars, model });
+  return { time: r.time, v: r.values, grid: r.grid };
+}
+
+/* ---------- 消費回数の見積もり（取得前） ---------- */
+function estimateNow() {
+  try {
+    const site = getSite(), o = readOpts(), model = o.model.v, fv = fetchVarsFor(o.vars), lastArc = lastArchiveDay();
+    const specs = [], S = (api, kind, start, end, vars, mdl = model) => { if (start && end && start <= end && vars.length) specs.push({ api, kind, site, start, end, vars, model: mdl }); };
+    let extra = 0, note = "";
+    if (o.mode === "period") {
+      const s = $("start").value, e = $("end").value;
+      if (!s || !e || s > e) return null;
+      if (s <= lastArc) S("archive", "hourly", s, minD(e, lastArc), fv);
+      if (e > lastArc) S("forecast", "hourly", maxD(s, addDays(lastArc, 1)), e, fv);
+    } else if (o.mode === "extreme") {
+      const m = METRICS[$("metric").value], end = lastArc, start = addDays(addYears(end, -getYears()), 1);
+      if (m.src === "daily") S("archive", "daily", start, end, m.dvars); else S("archive", "hourly", start, end, [m.hvar]);
+      const win = (parseInt($("before").value, 10) || 0) + (parseInt($("after").value, 10) || 0) + (m.nday ? parseInt($("nday").value, 10) || 3 : 1);
+      extra += callWeight(win, fetchVarsFor(o.vars.includes(m.hvar) ? o.vars : [m.hvar, ...o.vars]).length);
+    } else if (o.mode === "rep") {
+      const N = parseInt($("repYears").value, 10), endY = lastCompleteYear();
+      S("archive", "daily", `${endY - N + 1}-01-01`, `${endY}-12-31`, REP_DV);
+      extra += callWeight(365, fv.length); note = "選ばれた年の毎時データは未保存として計算しています。";
+    } else if (o.mode === "future") {
+      const cm = $("cmodel").value, n = id => parseInt($(id).value, 10);
+      const fy0 = n("futStart"), fy1 = n("futEnd"), by0 = n("baseStart"), by1 = n("baseEnd");
+      if (![fy0, fy1, by0, by1].every(y => y >= CLIMATE_MIN && y <= CLIMATE_MAX)) return null;
+      if (getRadio("futMethod") === "delta") {
+        const srcs = [...new Set(fv.map(v => VAR[v].delta && VAR[v].delta.src).filter(Boolean))];
+        S("climate", "daily", `${by0}-01-01`, `${by1}-12-31`, srcs, cm); S("climate", "daily", `${fy0}-01-01`, `${fy1}-12-31`, srcs, cm);
+        S("archive", "hourly", $("dBaseStart").value, $("dBaseEnd").value, fv);
+      } else {
+        const ent = o.vars.flatMap(v => VAR[v].agg.filter(a => a.clim));
+        const cdv = [...new Set(ent.map(a => a.clim))], adv = [...new Set(ent.filter(a => a.arch).map(a => a.arch))];
+        S("climate", "daily", `${fy0}-01-01`, `${fy1}-12-31`, cdv, cm);
+        if ($("biasCorr").checked) { S("climate", "daily", `${by0}-01-01`, `${by1}-12-31`, cdv, cm); S("archive", "daily", `${by0}-01-01`, `${by1}-12-31`, adv); }
+      }
+    }
+    let cost = extra, full = extra;
+    for (const sp of specs) { const p = planSpec(sp); cost += p.reqs.reduce((s, r) => s + r.w, 0); full += p.full; }
+    return { cost, full, note };
+  } catch (_) { return null; }
+}
+
+/* ---------- 利用量・保存の表示 ---------- */
+const fmtCalls = v => (v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toLocaleString());
+function updateUsageUI() {
+  const now = Date.now();
+  $("meters").innerHTML = LIMITS.map(L => {
+    const u = Usage.used(L.ms, now), pct = Math.min(100, (u / L.limit) * 100), cls = u >= L.safe ? "full" : pct >= 60 ? "warn" : "";
+    return `<div class="meter-row"><span class="mlabel">${L.label}</span><div class="meter ${cls}"><span style="width:${pct}%"></span></div>
+      <span class="mval">${fmtCalls(u)} / ${L.limit.toLocaleString()}（残り約 ${fmtCalls(Math.max(0, L.safe - u))}）</span></div>`;
+  }).join("");
+}
+let estTimer = null;
+function scheduleEstimate() { clearTimeout(estTimer); estTimer = setTimeout(updateEstimate, 250); }
+function updateEstimate() {
+  const e = estimateNow(), el = $("estimate");
+  if (!e) { el.innerHTML = `<span class="muted">条件を入力すると消費見込みを表示します。</span>`; return; }
+  const remain = Math.min(...LIMITS.slice(1).map(L => L.safe - Usage.used(L.ms)));
+  const saved = e.full - e.cost;
+  el.innerHTML = `この条件の消費見込み：<strong>約 ${fmtCalls(e.cost)} 回分</strong>` +
+    (saved >= 0.5 ? `<span class="muted">（保存済みデータで約 ${fmtCalls(saved)} 回分を節約）</span>` : "") +
+    (e.cost > remain ? `<br><span class="errtext">1時間・1日の残り（約 ${fmtCalls(Math.max(0, remain))} 回）を超える見込みです。途中で止まった場合、取得済みの分は保存され、時間をおいて再実行すると続きから取得します。</span>` : "") +
+    (e.cost > 600 ? `<br><span class="muted">1分あたりの上限を超えないよう、約 ${Math.ceil(e.cost / LIMITS[0].safe)} 分かけて取得します。</span>` : "") +
+    (e.note ? `<br><span class="muted">${esc(e.note)}</span>` : "");
+}
+function updateCacheUI() {
+  if (!Store.db) { $("cacheInfo").textContent = "このブラウザ（または file:// で開いた場合）では保存を使えません。ページを開いている間だけメモリ内で再利用します。"; $("cacheOn").disabled = true; return; }
+  $("cacheOn").checked = Store.enabled; $("cacheCap").value = String(Store.capMB);
+  $("cacheInfo").textContent = `保存データ：${(Store.bytes() / 1e6).toFixed(1)} MB / ${Store.capMB} MB（${Store.idx.size.toLocaleString()} 件）`;
+}
+
+/* =====================================================================
+ * 前処理（補間・派生要素）
+ * ===================================================================== */
+function interpolate(series, maxGap) {
+  series.interp = new Array(series.time.length).fill(false);
+  let count = 0;
+  for (const v of series.vars) {
+    if (v === "wind_direction_10m") continue;
+    const a = series.values[v];
+    let i = 0;
+    while (i < a.length) {
+      if (a[i] != null) { i++; continue; }
+      let j = i; while (j < a.length && a[j] == null) j++;
+      const len = j - i;
+      if (i > 0 && j < a.length && len <= maxGap) {
+        for (let k = i; k < j; k++) { a[k] = a[i - 1] + (a[j] - a[i - 1]) * (k - i + 1) / (len + 1); series.interp[k] = true; }
+        count += len;
+      }
+      i = j;
+    }
+  }
+  return count;
+}
+function satVap(T) { return 6.1078 * Math.pow(10, (7.5 * T) / (T + 237.3)); } // hPa（Tetens 式）
+function computeDerived(series, vars, rainThr) {
+  const T = series.values.temperature_2m, RH = series.values.relative_humidity_2m, P = series.values.precipitation;
+  for (const v of vars) {
+    if (!VAR[v].derived) continue;
+    let arr;
+    if (v === "vapour_pressure") arr = T.map((t, i) => (t == null || RH[i] == null ? null : RH[i] / 100 * satVap(t)));
+    if (v === "absolute_humidity") arr = T.map((t, i) => (t == null || RH[i] == null ? null : 216.7 * (RH[i] / 100 * satVap(t)) / (t + 273.15)));
+    if (v === "rain_flag") arr = P.map(p => (p == null ? null : p >= rainThr ? 1 : 0));
+    series.values[v] = arr;
+    if (!series.vars.includes(v)) series.vars.push(v);
+  }
+}
+
+/* =====================================================================
+ * 表の組み立て
+ * ===================================================================== */
+function digitsFor(v, k) { return k === "circmean" || v === "wind_direction_10m" || v === "rain_flag" ? 0 : (v === "soil_moisture_0_to_7cm" ? 3 : 2); }
+
+function hourlyTable(series, vars, withInterp) {
+  const cols = [{ key: "time", label: "日時(JST)", en: "time", text: true }];
+  for (const v of vars) cols.push({ key: v, label: `${VAR[v].label}[${VAR[v].unit}]`, en: v, digits: digitsFor(v) });
+  cols.push({ key: "source", label: "データ種別", en: "source", text: true });
+  if (withInterp) cols.push({ key: "_interp", label: "補間", en: "interpolated", digits: 0 });
+  const rows = series.time.map((t, i) => {
+    const r = { time: t.replace("T", " "), _date: t.slice(0, 10), source: series.source[i] };
+    for (const v of vars) r[v] = series.values[v][i];
+    if (withInterp) r._interp = series.interp[i] ? 1 : null;
+    return r;
+  });
+  return { cols, rows };
+}
+
+function dailyCols(vars, onlyClim) {
+  const cols = [{ key: "time", label: "日付", en: "date", text: true }];
+  for (const v of vars) for (const a of VAR[v].agg) {
+    if (onlyClim && !a.clim) continue;
+    cols.push({ key: `${v}_${a.k}`, label: `${VAR[v].label}・${a.label}[${a.unit || VAR[v].unit}]`, en: `${v}_${a.k}`, kind: a.k, digits: digitsFor(v, a.k) });
+  }
+  return cols;
+}
+
+function aggregate(kind, arr) {
+  const xs = arr.filter(x => x != null), n = arr.length;
+  if (kind === "sum" || kind === "radsum" || kind === "durh") {
+    if (xs.length !== n || n !== 24) return null;
+    const s = xs.reduce((a, b) => a + b, 0);
+    return kind === "radsum" ? s * 3600 / 1e6 : kind === "durh" ? s / 3600 : s;
+  }
+  if (xs.length < 18) return null;
+  if (kind === "mean") return xs.reduce((a, b) => a + b, 0) / xs.length;
+  if (kind === "max") return Math.max(...xs);
+  if (kind === "min") return Math.min(...xs);
+  if (kind === "circmean") {
+    const r = Math.PI / 180, s = xs.reduce((a, d) => a + Math.sin(d * r), 0), c = xs.reduce((a, d) => a + Math.cos(d * r), 0);
+    return ((Math.atan2(s, c) / r) + 360) % 360;
+  }
+  return null;
+}
+
+/** 毎時 → 日別。dayConv = "1-24" のときは 00:00 の値を前日に入れる（気象庁の日界）。 */
+function dailyFromHourly(series, vars, dayConv, withInterp) {
+  const cols = dailyCols(vars, false);
+  cols.push({ key: "source", label: "データ種別", en: "source", text: true });
+  if (withInterp) cols.push({ key: "_interp", label: "補間時間数", en: "interpolated_hours", digits: 0 });
+  const groups = new Map();
+  series.time.forEach((t, i) => {
+    let d = t.slice(0, 10);
+    if (dayConv === "1-24" && t.slice(11, 13) === "00") d = addDays(d, -1);
+    if (!groups.has(d)) groups.set(d, []);
+    groups.get(d).push(i);
+  });
+  const rows = [];
+  for (const [d, idx] of groups) {
+    if (idx.length < 12) continue; // 期間の端で数時間しかない日（日界 1〜24 時のとき）は除く
+    const r = { time: d, _date: d, source: [...new Set(idx.map(i => series.source[i]))].join("/") };
+    for (const v of vars) for (const a of VAR[v].agg) r[`${v}_${a.k}`] = aggregate(a.k, idx.map(i => series.values[v][i]));
+    if (withInterp) r._interp = idx.filter(i => series.interp[i]).length || null;
+    rows.push(r);
+  }
+  return { cols, rows };
+}
+
+/** 日別 → 月別（合計系は月合計、それ以外は日別値の月平均） */
+function monthlyFromDaily(daily) {
+  const SUM = new Set(["sum", "radsum", "durh"]);
+  const cols = daily.cols.map(c => {
+    if (!c.kind) return c.key === "time" ? { ...c, label: "年月", en: "month" } : c;
+    return { ...c, label: c.label.replace("[", SUM.has(c.kind) ? "（月合計）[" : "（月平均）[") };
+  });
+  const groups = new Map();
+  for (const r of daily.rows) { const k = r._date.slice(0, 7); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  const rows = [];
+  for (const [k, rs] of groups) {
+    const r = { time: k, _date: `${k}-01` };
+    const dim = new Date(Date.UTC(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0)).getUTCDate();
+    for (const c of cols) {
+      if (c.key === "source") r.source = [...new Set(rs.map(x => x.source))].join("/");
+      else if (c.key === "_interp") r._interp = rs.reduce((s, x) => s + (x._interp || 0), 0) || null;
+      else if (c.kind) {
+        const xs = rs.map(x => x[c.key]).filter(x => x != null);
+        if (SUM.has(c.kind)) r[c.key] = xs.length === dim ? xs.reduce((a, b) => a + b, 0) : null;
+        else r[c.key] = xs.length >= dim * 0.8 ? mean(xs) : null;
+      }
+    }
+    rows.push(r);
+  }
+  return { cols, rows };
+}
+
+/** 繰り返しと経過時間の列 */
+function applyRepeatElapsed(table, interval, o) {
+  const rows = table.rows;
+  if (!rows.length) return;
+  const idx = interval === "hourly" ? r => Date.parse(r.time.replace(" ", "T") + "Z") / 3.6e6
+    : interval === "daily" ? r => Date.parse(r._date + "T00:00:00Z") / 8.64e7
+    : r => Number(r._date.slice(0, 4)) * 12 + Number(r._date.slice(5, 7)) - 1;
+  const i0 = idx(rows[0]), span = idx(rows[rows.length - 1]) - i0 + 1;
+  if (rows.length * o.repeat > MAX_OUTPUT_ROWS) throw new Error(`出力が ${MAX_OUTPUT_ROWS.toLocaleString()} 行を超えます。繰り返し回数か期間を減らしてください。`);
+  const out = [];
+  for (let c = 0; c < o.repeat; c++) for (const r of rows) out.push({ ...r, _cycle: c + 1, _elapsed: Math.round(idx(r) - i0) + c * span });
+  table.rows = out;
+  const add = [];
+  if (o.repeat > 1) add.push({ key: "_cycle", label: "繰り返し回", en: "cycle", digits: 0 });
+  if (o.elapsed) {
+    const u = { hourly: ["経過時間[h]", "elapsed_h"], daily: ["経過日数[d]", "elapsed_d"], monthly: ["経過月数", "elapsed_month"] }[interval];
+    add.push({ key: "_elapsed", label: u[0], en: u[1], digits: 0 });
+  }
+  table.cols.splice(1, 0, ...add);
+}
+
+/* =====================================================================
+ * 統計
+ * ===================================================================== */
+/** 日別行（キー：temperature_2m_mean など）から年ごとの統計を作る */
+function yearStats(rows) {
+  const by = new Map();
+  for (const r of rows) { const y = r._date.slice(0, 4); if (!by.has(y)) by.set(y, []); by.get(y).push(r); }
+  const has = k => rows.some(r => r[k] != null);
+  const H = { tm: has("temperature_2m_mean"), tx: has("temperature_2m_max"), tn: has("temperature_2m_min"), rh: has("relative_humidity_2m_mean"),
+              p: has("precipitation_sum"), rad: has("shortwave_radiation_radsum"), w: has("wind_speed_10m_mean") };
+  const count = (rs, f) => rs.filter(f).length;
+  const sumK = (rs, k) => { const xs = rs.map(r => r[k]).filter(x => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) : null; };
+  const out = [];
+  for (const [y, rs] of by) {
+    out.push({
+      year: y, days: rs.length,
+      tmean: H.tm ? mean(rs.map(r => r.temperature_2m_mean)) : null,
+      tmax: H.tx ? finiteOrNull(Math.max(...rs.map(r => r.temperature_2m_max ?? -Infinity))) : null,
+      tmin: H.tn ? finiteOrNull(Math.min(...rs.map(r => r.temperature_2m_min ?? Infinity))) : null,
+      rh: H.rh ? mean(rs.map(r => r.relative_humidity_2m_mean)) : null,
+      precip: H.p ? sumK(rs, "precipitation_sum") : null,
+      wetDays: H.p ? count(rs, r => r.precipitation_sum >= 1) : null,
+      ftDays: H.tx && H.tn ? count(rs, r => r.temperature_2m_max > 0 && r.temperature_2m_min < 0) : null,
+      frostDays: H.tn ? count(rs, r => r.temperature_2m_min != null && r.temperature_2m_min < 0) : null,
+      hotDays: H.tx ? count(rs, r => r.temperature_2m_max >= 30) : null,
+      rad: H.rad ? sumK(rs, "shortwave_radiation_radsum") : null,
+      wind: H.w ? mean(rs.map(r => r.wind_speed_10m_mean)) : null,
+    });
+  }
+  if (out.length > 1) {
+    const avg = { year: "年平均" };
+    for (const c of STAT_COLS) avg[c.key] = mean(out.map(o => o[c.key]));
+    avg.tmax = Math.max(...out.map(o => o.tmax ?? -Infinity)); avg.tmin = Math.min(...out.map(o => o.tmin ?? Infinity));
+    if (!Number.isFinite(avg.tmax)) avg.tmax = null; if (!Number.isFinite(avg.tmin)) avg.tmin = null;
+    avg._summary = true;
+    out.push(avg);
+  }
+  return out;
+}
+
+/** グンベル分布（L積率法） */
+function gumbelFit(xs) {
+  const x = xs.filter(v => v != null).sort((a, b) => a - b), n = x.length;
+  if (n < 5) return null;
+  const b0 = x.reduce((a, b) => a + b, 0) / n;
+  let b1 = 0; for (let i = 0; i < n; i++) b1 += (i / (n - 1)) * x[i]; b1 /= n;
+  const alpha = (2 * b1 - b0) / Math.LN2, xi = b0 - 0.5772156649 * alpha;
+  return { n, xi, alpha, q: T => xi - alpha * Math.log(-Math.log(1 - 1 / T)) };
+}
+
+/* =====================================================================
+ * 実行（モードごと）
+ * ===================================================================== */
+$("runBtn").addEventListener("click", () => execute(async () => {
+  const site = getSite(), o = readOpts();
+  const est = estimateNow();
+  if (est && est.cost > CONFIRM_CALLS) {
+    const remain = Math.min(...LIMITS.slice(1).map(L => L.safe - Usage.used(L.ms)));
+    const msg = `この取得は Open-Meteo の無料枠を約 ${fmtCalls(est.cost)} 回分消費する見込みです` +
+      `（1日の上限 ${LIMITS[2].limit.toLocaleString()} 回、このブラウザの1時間・1日の残り約 ${fmtCalls(Math.max(0, remain))} 回）。` +
+      (est.cost > remain ? "\n残りを超えるため途中で止まります。取得済みの分は保存され、時間をおいて再実行すると続きから取得します。" : "") + "\n続けますか？";
+    if (!confirm(msg)) return null;
+  }
+  return MODE_RUN[o.mode](site, o);
+}));
+
+async function execute(fn) {
+  $("runBtn").disabled = true;
+  try {
+    await storeReady;
+    Session.reset();
+    const res = await fn();
+    if (!res) return;
+    res.spent = Session.spent; res.saved = Session.saved;
+    finalize(res);
+    state.last = res;
+    renderResult(res);
+    setStatus(`取得しました（今回の消費：約 ${fmtCalls(res.spent)} 回分）。`, "ok");
+  } catch (e) {
+    console.error(e);
+    setStatus(e.message || String(e), "err");
+  } finally {
+    $("runBtn").disabled = false;
+    updateUsageUI(); updateCacheUI(); updateEstimate();
+  }
+}
+
+const MODE_RUN = { period: runPeriod, extreme: runExtreme, rep: runRep, future: runFuture };
+
+/** 結果の共通処理：補間 → 派生要素 → 表 → 月の絞り込み → 統計 → 繰り返し */
+function finalize(res) {
+  const o = res.o, vars = res.tableVars;
+  let daily;
+  if (res.series) {
+    const s = res.series;
+    res.interpCount = o.interp ? interpolate(s, o.interpMax) : 0;
+    if (!s.interp) s.interp = new Array(s.time.length).fill(false);
+    if (res.adjust) res.adjust(s);                       // 差分法の補正
+    computeDerived(s, vars, o.rainThr);
+    const withInterp = o.interp && res.interpCount > 0;
+    daily = dailyFromHourly(s, vars, o.dayConv, withInterp);
+    res.table = o.interval === "hourly" ? hourlyTable(s, vars, withInterp) : o.interval === "daily" ? daily : monthlyFromDaily(daily);
+  } else {
+    daily = res.daily;
+    res.table = o.interval === "daily" ? daily : monthlyFromDaily(daily);
+  }
+  const ms = res.mode === "extreme" ? null : o.months;
+  if (ms) res.table.rows = res.table.rows.filter(r => ms.has(monthOf(r._date)));
+  res.stats = yearStats(ms ? daily.rows.filter(r => ms.has(monthOf(r._date))) : daily.rows);
+  if (res.post) res.post(res.table);
+  if (!res.table.rows.length) throw new Error("条件に合うデータがありませんでした（対象月の絞り込みを確認してください）。");
+  res.baseRows = res.table.rows.length;
+  applyRepeatElapsed(res.table, o.interval, o);
+}
+
+/* ----- 具体的な期間 ----- */
+async function runPeriod(site, o) {
+  const t = todayJST(), start = $("start").value, end = $("end").value, model = o.model;
+  if (!start || !end) throw new Error("開始日と終了日を入力してください。");
+  if (start > end) throw new Error("開始日が終了日より後になっています。");
+  if (start < model.min) throw new Error(`${model.label} は ${model.min} 以降のみ取得できます。`);
+  if (end > addDays(t, FORECAST_AHEAD)) throw new Error(`終了日は ${addDays(t, FORECAST_AHEAD)}（16日先）までにしてください。`);
+  const series = await getHourlySeries(site, start, end, fetchVarsFor(o.vars), model.v, true);
+  return { mode: "period", site, o, start, end, series, tableVars: o.vars, grids: series.grids,
+    condition: `具体的な期間（${start}〜${end}）` };
+}
+
+/* ----- 過去N年の極値 ----- */
+async function runExtreme(site, o) {
+  const m = METRICS[$("metric").value], N = getYears(), model = o.model, ms = o.months;
+  const k = m.nday ? clamp(parseInt($("nday").value, 10) || 3, 2, 10) : 1;
+  const before = Math.max(0, parseInt($("before").value, 10) || 0), after = Math.max(0, parseInt($("after").value, 10) || 0);
+  const end = lastArchiveDay(), start = addDays(addYears(end, -N), 1);
+  if (start < model.min) throw new Error(`${model.label} は ${model.min} 以降のデータしかないため、過去 ${N} 年は検索できません。`);
+
+  // 1) 検索用の時系列
+  let times = [], vals = [], grid;
+  if (m.src === "daily") {
+    const d = await getDaily("archive", site, start, end, m.dvars, model.v);
+    times = d.time; grid = d.grid;
+    vals = d.time.map((_, i) => (m.calc ? m.calc(m.dvars.map(dv => d.v[dv][i])) : d.v[m.dvars[0]][i]));
+    if (m.nday) {
+      const r = new Array(vals.length).fill(null);
+      for (let i = k - 1; i < vals.length; i++) { const w = vals.slice(i - k + 1, i + 1); if (w.every(x => x != null)) r[i] = w.reduce((a, b) => a + b, 0); }
+      vals = r;
+    }
+  } else {
+    const r = await getSeries({ api: "archive", kind: "hourly", site, start, end, vars: [m.hvar], model: model.v });
+    times = r.time; vals = r.values[m.hvar]; grid = r.grid;
+  }
+  if (ms) vals = vals.map((v, i) => (ms.has(monthOf(times[i])) ? v : null));
+  if (vals.every(v => v == null)) throw new Error(`${model.label} では「${m.label}」に必要な要素が取得できませんでした。別のモデルを選んでください。`);
+
+  // 2) 1年ごとのブロック最大（最小）
+  const better = (a, b) => (m.dir === "max" ? a > b : a < b);
+  const bounds = []; for (let i = 0; i <= N; i++) bounds.push(addYears(start, i));
+  const blocks = bounds.slice(0, N).map((b, i) => ({ from: b, to: addDays(bounds[i + 1], -1), value: null, time: null, count: 0 }));
+  let bi = 0, best = null;
+  for (let i = 0; i < times.length; i++) {
+    const d = times[i].slice(0, 10);
+    while (bi < N - 1 && d >= bounds[bi + 1]) bi++;
+    const v = vals[i]; if (v == null) continue;
+    const b = blocks[bi]; b.count++;
+    if (b.value == null || better(v, b.value)) { b.value = v; b.time = times[i]; }
+    if (!best || better(v, best.value)) best = { value: v, time: times[i] };
+  }
+  const perYear = (m.src === "daily" ? 365 : 8760) * (ms ? ms.size / 12 : 1);
+  const usable = blocks.filter(b => b.count >= perYear * 0.8 && b.value != null);
+  const sign = m.dir === "max" ? 1 : -1;
+  const fit = gumbelFit(usable.map(b => sign * b.value));
+  const levels = fit ? [...new Set([2, 5, 10, 20, 30, 50, 100, N])].sort((a, b) => a - b).map(T => ({ T, value: sign * fit.q(T) })) : [];
+  const targetN = fit ? sign * fit.q(N) : null;
+
+  // 3) 事象の前後を詳細取得
+  const evDate = best.time.slice(0, 10);
+  const winStart = m.nday ? addDays(evDate, -(k - 1)) : evDate, winEnd = evDate;
+  const dStart = maxD(addDays(winStart, -before), model.min), dEnd = minD(addDays(winEnd, after), end);
+  const tableVars = o.vars.includes(m.hvar) ? o.vars : [m.hvar, ...o.vars];
+  const series = await getHourlySeries(site, dStart, dEnd, fetchVarsFor(tableVars), model.v, false);
+
+  const ext = { m, k, N, searchStart: start, searchEnd: end, best, winStart, winEnd, blocks, usable, fit, levels, targetN, scenario: null, wantScen: $("scenario").checked && !!m.scen };
+  const label = m.nday ? m.label.replace("n日", `${k}日`) : m.label;
+  return { mode: "extreme", site, o, start: dStart, end: dEnd, series, tableVars, grids: mergeGrids(series.grids, [grid]), ext,
+    condition: `過去${N}年（${start}〜${end}）の「${label}」${ms ? `（${monthText(ms)}のみ）` : ""}の事象と前後`,
+    post: table => {
+      for (const r of table.rows) r._inwin = r._date >= winStart && r._date <= winEnd;
+      if (!ext.wantScen || targetN == null) return;
+      const col = o.interval === "hourly" ? m.hvar : m.dailyCol, cd = table.cols.find(c => c.key === col);
+      if (!cd) return;
+      const ratio = m.scen === "ratio" && best.value > 0 ? targetN / best.value : null, shift = m.scen === "shift" ? targetN - best.value : null;
+      if (ratio == null && shift == null) return;
+      const how = ratio != null ? `×${fmt(ratio, 3)}` : `${shift >= 0 ? "+" : ""}${fmt(shift, 2)}`;
+      table.cols.splice(table.cols.indexOf(cd) + 1, 0, { key: "_scen", label: cd.label.replace("[", `（${N}年確率値への想定 ${how}・参考）[`), en: `${cd.en}_scenario`, digits: cd.digits, scen: true });
+      for (const r of table.rows) r._scen = r[col] == null ? null : ratio != null ? r[col] * ratio : r[col] + shift;
+      ext.scenario = { ratio, shift, how };
+    } };
+}
+
+/* ----- 代表年・厳しい年 ----- */
+async function runRep(site, o) {
+  const crit = $("repCrit").value, N = parseInt($("repYears").value, 10), model = o.model;
+  const endY = lastCompleteYear(), startY = endY - N + 1;
+  if (`${startY}-01-01` < model.min) throw new Error(`${model.label} は ${model.min} 以降のデータしかないため、過去 ${N} 年は使えません。`);
+  const d = await getDaily("archive", site, `${startY}-01-01`, `${endY}-12-31`, REP_DV, model.v);
+  const rows = d.time.map((t, i) => ({ _date: t, temperature_2m_mean: d.v.temperature_2m_mean[i], temperature_2m_max: d.v.temperature_2m_max[i], temperature_2m_min: d.v.temperature_2m_min[i],
+    relative_humidity_2m_mean: d.v.relative_humidity_2m_mean[i], precipitation_sum: d.v.precipitation_sum[i], shortwave_radiation_radsum: d.v.shortwave_radiation_sum[i], wind_speed_10m_mean: d.v.wind_speed_10m_mean[i] }));
+  const years = yearStats(rows).filter(y => !y._summary);
+
+  // 平均的な年：月平均気温・月平均湿度・月降水量の標準化距離が最小の年
+  const monthly = {};
+  for (const r of rows) {
+    const y = r._date.slice(0, 4), m = monthOf(r._date) - 1;
+    monthly[y] = monthly[y] || Array.from({ length: 12 }, () => ({ t: [], h: [], p: 0 }));
+    monthly[y][m].t.push(r.temperature_2m_mean); monthly[y][m].h.push(r.relative_humidity_2m_mean); monthly[y][m].p += r.precipitation_sum || 0;
+  }
+  const feat = y => monthly[y].flatMap(c => [mean(c.t), mean(c.h), c.p]);
+  const F = years.map(y => feat(y.year)), dim = F[0].length;
+  const mu = Array.from({ length: dim }, (_, j) => mean(F.map(f => f[j])));
+  const sd = Array.from({ length: dim }, (_, j) => Math.sqrt(mean(F.map(f => (f[j] - mu[j]) ** 2))) || 1);
+  years.forEach((y, i) => { y.dist = Math.sqrt(F[i].reduce((s, v, j) => s + ((v - mu[j]) / sd[j]) ** 2, 0) / dim); });
+
+  const c = REP_CRITERIA[crit];
+  let chosen;
+  if (crit === "average") chosen = years.reduce((a, b) => (b.dist < a.dist ? b : a));
+  else chosen = years.filter(y => y[c.stat] != null).reduce((a, b) => ((c.dir === "max" ? b[c.stat] > a[c.stat] : b[c.stat] < a[c.stat]) ? b : a));
+  state.repCtx = { site, o, crit, N, startY, endY, years, grid: d.grid };
+  return buildRepYear(chosen.year);
+}
+async function buildRepYear(year) {
+  const ctx = state.repCtx, { site, o } = ctx;
+  const series = await getHourlySeries(site, `${year}-01-01`, `${year}-12-31`, fetchVarsFor(o.vars), o.model.v, false);
+  return { mode: "rep", site, o, start: `${year}-01-01`, end: `${year}-12-31`, series, tableVars: o.vars, grids: mergeGrids(series.grids, [ctx.grid]),
+    rep: { ...ctx, chosen: String(year) },
+    condition: `代表年：${REP_CRITERIA[ctx.crit].label.replace(/（.*$/, "")}（候補 ${ctx.startY}〜${ctx.endY} 年）→ ${year} 年` };
+}
+
+/* ----- 将来予測 ----- */
+function monthlyClim(daily, dvar, y0, y1) {
+  const acc = Array.from({ length: 12 }, () => []);
+  daily.time.forEach((t, i) => { const y = Number(t.slice(0, 4)); if (y >= y0 && y <= y1 && daily.v[dvar][i] != null) acc[monthOf(t) - 1].push(daily.v[dvar][i]); });
+  return acc.map(a => (a.length ? mean(a) : null));
+}
+function changeFactor(type, base, fut) {
+  if (base == null || fut == null) return type === "add" ? 0 : 1;
+  if (type === "add") return fut - base;
+  return base > 0.05 ? clamp(fut / base, 0.2, 5) : 1;
+}
+async function runFuture(site, o) {
+  const method = getRadio("futMethod"), cm = $("cmodel").value, cmLabel = CLIMATE_MODELS.find(m => m.v === cm).label;
+  const fy0 = parseInt($("futStart").value, 10), fy1 = parseInt($("futEnd").value, 10), by0 = parseInt($("baseStart").value, 10), by1 = parseInt($("baseEnd").value, 10);
+  for (const y of [fy0, fy1, by0, by1]) if (!(y >= CLIMATE_MIN && y <= CLIMATE_MAX)) throw new Error(`年は ${CLIMATE_MIN}〜${CLIMATE_MAX} の範囲で入力してください。`);
+  if (fy0 > fy1 || by0 > by1) throw new Error("期間の開始年が終了年より後になっています。");
+
+  if (method === "delta") {
+    const s = $("dBaseStart").value, e = $("dBaseEnd").value;
+    if (!s || !e || s > e) throw new Error("もとにする毎時データの期間を正しく入力してください。");
+    if (s < o.model.min || e > lastArchiveDay()) throw new Error(`もとにする毎時データは ${o.model.min}〜${lastArchiveDay()} の範囲にしてください。`);
+    const fvars = fetchVarsFor(o.vars);
+    const srcs = [...new Set(fvars.map(v => VAR[v].delta && VAR[v].delta.src).filter(Boolean))];
+    if (!srcs.length) throw new Error("差分法で変化させられる要素（気温・湿度・降水量・風速・日射など）を選んでください。");
+    const lo = Math.min(fy0, by0), hi = Math.max(fy1, by1);
+    // 基準期間と将来期間を別々に取得（間の年は取らない）
+    const cb = await getDaily("climate", site, `${by0}-01-01`, `${by1}-12-31`, srcs, cm);
+    const cf = await getDaily("climate", site, `${fy0}-01-01`, `${fy1}-12-31`, srcs, cm);
+    const factors = {};
+    for (const src of srcs) {
+      const b = monthlyClim(cb, src, by0, by1), f = monthlyClim(cf, src, fy0, fy1);
+      factors[src] = { base: b, fut: f };
+    }
+    const series = await getHourlySeries(site, s, e, fvars, o.model.v, false);
+    const changed = [], unchanged = [];
+    const adjust = sr => {
+      for (const v of sr.vars) {
+        const rule = VAR[v].delta;
+        if (!rule) { unchanged.push(v); continue; }
+        changed.push(v);
+        const fb = factors[rule.src];
+        const fac = fb.base.map((b, m) => changeFactor(rule.type, b, fb.fut[m]));
+        sr.values[v] = sr.values[v].map((x, i) => {
+          if (x == null) return null;
+          const m = monthOf(sr.time[i]) - 1;
+          let y = rule.type === "add" ? x + fac[m] : x * fac[m];
+          if (rule.clip) y = clamp(y, rule.clip[0], rule.clip[1]);
+          return y;
+        });
+      }
+      sr.source = sr.source.map(() => "再解析＋将来変化量");
+    };
+    const grids = mergeGrids(series.grids, [cb.grid]);
+    return { mode: "future", site, o, start: s, end: e, series, tableVars: o.vars, grids, adjust,
+      fut: { method, cm, cmLabel, fy0, fy1, by0, by1, factors, srcs, changed, unchanged, lo, hi },
+      condition: `将来予測・差分法：${cmLabel} の ${fy0}〜${fy1} 年と ${by0}〜${by1} 年の月別変化量を、${s}〜${e} の再解析値に適用` };
+  }
+
+  // 気候モデルの日別値
+  if (o.interval === "hourly") throw new Error("気候モデルの日別値では毎時を選べません。日別・月別にするか、差分法を使ってください。");
+  const bias = $("biasCorr").checked;
+  const vars = o.vars.filter(v => VAR[v].agg.some(a => a.clim));
+  if (!vars.length) throw new Error("気候モデルで取得できる要素（気温・湿度・降水量・風速・日射・雲量など）を選んでください。");
+  const entries = vars.flatMap(v => VAR[v].agg.filter(a => a.clim).map(a => ({ v, a })));
+  const cdv = [...new Set(entries.map(e => e.a.clim))];
+  const cf = await getDaily("climate", site, `${fy0}-01-01`, `${fy1}-12-31`, cdv, cm);
+  let corr = null, grids = [cf.grid];
+  if (bias) {
+    if (`${by0}-01-01` < o.model.min) throw new Error(`バイアス補正の基準期間は ${o.model.min.slice(0, 4)} 年以降にしてください。`);
+    const cb = await getDaily("climate", site, `${by0}-01-01`, `${by1}-12-31`, cdv, cm);
+    const adv = [...new Set(entries.filter(e => e.a.arch).map(e => e.a.arch))];
+    const ob = await getDaily("archive", site, `${by0}-01-01`, `${by1}-12-31`, adv, o.model.v);
+    grids.push(ob.grid);
+    corr = {};
+    for (const { a } of entries) {
+      if (!a.arch) continue;
+      const mb = monthlyClim(cb, a.clim, by0, by1), obm = monthlyClim(ob, a.arch, by0, by1);
+      corr[a.clim] = { type: a.bc, clip: a.clip, fac: mb.map((b, m) => changeFactor(a.bc, b, obm[m])), model: mb, obs: obm };
+    }
+  }
+  const cols = dailyCols(vars, true);
+  cols.push({ key: "source", label: "データ種別", en: "source", text: true });
+  const rows = cf.time.map((t, i) => {
+    const r = { time: t, _date: t, source: corr ? "気候モデル（補正済）" : "気候モデル" };
+    for (const { v, a } of entries) {
+      let x = cf.v[a.clim][i];
+      const c = corr && corr[a.clim];
+      if (x != null && c) {
+        const f = c.fac[monthOf(t) - 1];
+        x = c.type === "add" ? x + f : x * f;
+        if (c.clip) x = clamp(x, c.clip[0], c.clip[1]);
+      }
+      r[`${v}_${a.k}`] = x;
+    }
+    return r;
+  });
+  return { mode: "future", site, o, start: `${fy0}-01-01`, end: `${fy1}-12-31`, daily: { cols, rows }, tableVars: vars, grids,
+    fut: { method, cm, cmLabel, fy0, fy1, by0, by1, bias, corr, skipped: o.vars.filter(v => !vars.includes(v)) },
+    condition: `将来予測・気候モデル日別値：${cmLabel} の ${fy0}〜${fy1} 年${bias ? `（${by0}〜${by1} 年の月平均で再解析値にバイアス補正）` : "（補正なし）"}` };
+}
+
+function mergeGrids(a, b) {
+  const out = [...a];
+  for (const g of b) if (g && !out.some(x => x.api === g.api && x.lat === g.lat && x.lon === g.lon)) out.push(g);
+  return out;
+}
+const monthText = ms => [...ms].sort((a, b) => a - b).map(x => x + "月").join("・");
+
+/* =====================================================================
+ * 結果の表示
+ * ===================================================================== */
+function gridListHtml(r) {
+  const s = r.site;
+  return r.grids.map(g => `<li>${API_LABEL[g.api]}（${esc(g.model)}）の格子点：${g.lat.toFixed(4)}, ${g.lon.toFixed(4)}
+    ／指定点から約 ${fmt(haversineKm(s.lat, s.lon, g.lat, g.lon), 1)} km${g.elevation != null ? ` ／ 標高 ${fmt(g.elevation, 0)} m` : ""}</li>`).join("");
+}
+function statsHtml(stats) {
+  if (!stats.length) return "";
+  const cols = STAT_COLS.filter(c => stats.some(s => s[c.key] != null));
+  return `<h3>期間の統計（劣化評価の目安）</h3><div class="tablewrap" style="max-height:260px"><table class="data">
+    <thead><tr><th>年</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>
+    ${stats.map(s => `<tr${s._summary ? ' class="chosen"' : ""}><td>${esc(s.year)}</td>${cols.map(c => `<td>${fmt(s[c.key], s._summary && c.d === 0 ? 1 : c.d)}</td>`).join("")}</tr>`).join("")}
+    </tbody></table></div>
+    <p class="muted">日別値から集計（凍結融解日数＝日最高気温 &gt; 0°C かつ日最低気温 &lt; 0°C の日数。部材表面の温度とは異なります）。1年に満たない年は日数を確認してください。</p>`;
+}
+
+function extremeHtml(r) {
+  const e = r.ext, u = e.m.unit, label = e.m.nday ? e.m.label.replace("n日", `${e.k}日`) : e.m.label;
+  let h = `<h3>過去 ${e.N} 年の極値（${e.searchStart} 〜 ${e.searchEnd}${r.o.months ? `・${monthText(r.o.months)}のみ` : ""}）</h3>
+    <div class="cards">
+      <div class="card"><div class="muted">実績最大：${esc(label)}</div><div class="big">${fmt(e.best.value)} ${u}</div>
+        <div class="muted">${e.m.nday ? `${e.winStart} 〜 ${e.winEnd}` : esc(e.best.time.replace("T", " "))}（表の黄色の行）</div></div>
+      <div class="card"><div class="muted">${e.N}年確率値（グンベル分布・参考）</div><div class="big">${e.targetN == null ? "—" : fmt(e.targetN) + " " + u}</div>
+        <div class="muted">${e.fit ? `${e.usable.length}/${e.blocks.length} 年分の年極値から推定` : "年極値が足りないため推定できません"}</div></div>
+    </div>
+    <p class="muted">「実績最大」は再解析値の中で最も厳しかった事象、「${e.N}年確率値」は平均して ${e.N} 年に1回起こる規模の統計的な推定値です。どちらも格子点の推定値をもとにしているので、観測値による値より小さく出ることが多い点に注意してください。</p>`;
+  if (e.scenario) h += `<p class="muted"><strong>想定系列</strong>：実績最大の事象を一律 ${e.scenario.how}${e.m.scen === "ratio" ? " 倍" : " " + u} して ${e.N}年確率値の規模に合わせた仮の値で、実際に起きた現象ではありません。</p>`;
+  h += `<details><summary>年極値と確率値の一覧</summary><div class="row" style="align-items:flex-start">
+    <table class="kv" style="width:auto"><tr><th>年（ブロック）</th><th>${e.m.dir === "max" ? "最大" : "最小"}[${u}]</th><th>発生</th></tr>
+    ${e.blocks.map(b => `<tr><td>${b.from}〜${b.to}</td><td>${fmt(b.value)}</td><td>${esc((b.time || "").replace("T", " "))}</td></tr>`).join("")}</table>
+    <table class="kv" style="width:auto"><tr><th>再現期間</th><th>確率値[${u}]</th></tr>
+    ${e.levels.map(l => `<tr><td>${l.T} 年${l.T > 2 * e.usable.length ? "（外挿・信頼性低）" : ""}</td><td>${fmt(l.value)}</td></tr>`).join("")}</table></div></details>`;
+  return h;
+}
+
+function repHtml(r) {
+  const p = r.rep, c = REP_CRITERIA[p.crit];
+  const cols = STAT_COLS.filter(x => x.key !== "days" && p.years.some(y => y[x.key] != null));
+  return `<h3>代表年の選定（候補 ${p.startY}〜${p.endY} 年）</h3>
+    <p>選び方：${esc(c.label)} → <strong>${esc(p.chosen)} 年</strong>を使用（再解析の日別値で判定）</p>
+    <details><summary>候補年の一覧（ボタンで別の年に切り替え）</summary><div class="tablewrap" style="max-height:300px"><table class="data">
+    <thead><tr><th>年</th><th>平年との距離</th>${cols.map(x => `<th>${esc(x.label)}</th>`).join("")}<th></th></tr></thead><tbody>
+    ${p.years.map(y => `<tr${y.year === p.chosen ? ' class="chosen"' : ""}><td>${y.year}</td><td>${fmt(y.dist, 2)}</td>${cols.map(x => `<td>${fmt(y[x.key], x.d)}</td>`).join("")}
+      <td><button type="button" class="small" data-repyear="${y.year}">この年で取得</button></td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="muted">平年との距離：月平均気温・月平均湿度・月降水量を年ごとに標準化した差の大きさ（小さいほど平均的）。公式の標準年気象データの作り方とは異なる簡易的な方法です。</p></details>`;
+}
+
+function futureHtml(r) {
+  const f = r.fut;
+  const head = `<h3>将来予測の条件</h3><p class="muted">${esc(f.cmLabel)}（CMIP6 HighResMIP・高排出シナリオ相当）。気候モデルは実際の日々の天気を再現するものではなく、期間全体の傾向（平均や頻度）を見るためのものです。</p>`;
+  const mrow = (label, arr, d) => `<tr><td>${esc(label)}</td>${arr.map(x => `<td>${fmt(x, d)}</td>`).join("")}</tr>`;
+  const mhead = `<tr><th>項目</th>${Array.from({ length: 12 }, (_, i) => `<th>${i + 1}月</th>`).join("")}</tr>`;
+  if (f.method === "delta") {
+    const NAME = { temperature_2m_mean: ["気温の変化量[°C]", "add"], relative_humidity_2m_mean: ["湿度の変化量[%]", "add"], dew_point_2m_mean: ["露点の変化量[°C]", "add"],
+      precipitation_sum: ["降水量の比", "ratio"], wind_speed_10m_mean: ["風速の比", "ratio"], shortwave_radiation_sum: ["日射量の比", "ratio"], cloud_cover_mean: ["雲量の変化量[%]", "add"] };
+    return head + `<p class="muted">差分法：${f.by0}〜${f.by1} 年 → ${f.fy0}〜${f.fy1} 年の月別変化量を、${r.start}〜${r.end} の再解析の毎時値に加えています（比の項目は掛けています）。
+      変化させた要素：${[...new Set(f.changed)].map(v => esc(VAR[v].label)).join("、") || "なし"}。
+      ${f.unchanged.length ? `変化させていない要素：${[...new Set(f.unchanged)].map(v => esc(VAR[v].label)).join("、")}。` : ""}
+      日々の天気の並びはもとの年のままで、降水の頻度や極端現象の変化は反映されません。</p>
+      <div class="tablewrap" style="max-height:none"><table class="data"><thead>${mhead}</thead><tbody>
+      ${f.srcs.map(s => mrow(NAME[s][0], f.factors[s].base.map((b, m) => changeFactor(NAME[s][1], b, f.factors[s].fut[m])), 2)).join("")}
+      </tbody></table></div>`;
+  }
+  let h = head + `<p class="muted">気候モデルの日別値（日界は UTC）。${f.bias ? `${f.by0}〜${f.by1} 年の月平均がモデルと再解析で一致するように補正しています（気温などは差、降水量などは比）。` : "補正していないため、モデル固有の偏りがそのまま残っています。"}
+    ${f.skipped.length ? `気候モデルにない要素は出力していません：${f.skipped.map(v => esc(VAR[v].label)).join("、")}。` : ""}</p>`;
+  if (f.corr) h += `<details><summary>補正量（月別）</summary><div class="tablewrap" style="max-height:none"><table class="data"><thead>${mhead}</thead><tbody>
+    ${Object.entries(f.corr).map(([k, c]) => mrow(`${k}（${c.type === "add" ? "加算" : "倍率"}）`, c.fac, 2)).join("")}</tbody></table></div></details>`;
+  return h;
+}
+
+function renderResult(r) {
+  const el = $("results"), o = r.o;
+  el.classList.remove("hidden");
+  const kinds = [...new Set(r.grids.map(g => API_LABEL[g.api]))].join("・");
+  let html = `<h2>${esc(r.site.name)} の気象データ（${{ hourly: "毎時", daily: "日別", monthly: "月別" }[o.interval]}）</h2>
+    <div class="notice" style="margin-bottom:8px">以下は Open-Meteo の数値モデル（${kinds}）による<strong>推定値</strong>で、観測値ではありません。</div>
+    <ul class="muted">${gridListHtml(r)}
+      <li>条件：${esc(r.condition)}</li>
+      <li>表示期間：${r.start} 〜 ${r.end}${o.months && r.mode !== "extreme" ? `（${monthText(o.months)}のみ）` : ""}。時刻は JST。毎時の降水量はその時刻までの前1時間の量。${o.interval !== "hourly" ? `日界：${o.dayConv === "1-24" ? "1〜24時" : "0〜23時"}。` : ""}</li>
+      <li>今回の Open-Meteo 消費：約 ${fmtCalls(r.spent)} 回分${r.saved >= 0.5 ? `（保存済みデータ・再利用で約 ${fmtCalls(r.saved)} 回分を節約）` : ""}</li>
+      ${r.interpCount ? `<li>欠測を ${r.interpCount} 個（要素×時間）補間しました。</li>` : ""}
+      ${o.repeat > 1 ? `<li>取得期間（${r.baseRows} 行）を ${o.repeat} 回繰り返しています。</li>` : ""}
+    </ul>`;
+  if (r.series && r.series.missingVars.length) html += `<p class="muted">このモデルでは取得できなかった要素：${r.series.missingVars.map(v => esc(VAR[v].label)).join("、")}</p>`;
+  if (r.ext) html += extremeHtml(r);
+  if (r.rep) html += repHtml(r);
+  if (r.fut) html += futureHtml(r);
+  html += statsHtml(r.stats);
+  html += `<div class="row" style="justify-content:space-between;margin-top:12px"><h3 style="margin:0">グラフ</h3>
+      <button type="button" id="csvBtn">CSV を保存</button></div>
+    <div class="chartbox"><canvas id="chart" aria-label="気象データのグラフ"></canvas></div><p class="muted" id="chartNote"></p>
+    <h3>データ表</h3><div class="tablewrap">${tableHtml(r.table)}</div>
+    <p class="muted">${r.table.rows.length > TABLE_MAX_ROWS ? `表は先頭 ${TABLE_MAX_ROWS} 行のみ表示しています（全 ${r.table.rows.length.toLocaleString()} 行は CSV に含まれます）。` : `${r.table.rows.length} 行`}</p>`;
+  el.innerHTML = html;
+  $("csvBtn").addEventListener("click", () => downloadCsv(r));
+  el.querySelectorAll("[data-repyear]").forEach(b => b.addEventListener("click", () => execute(() => buildRepYear(b.dataset.repyear))));
+  renderChart(r);
+  renderGridMarkers(r);
+}
+
+function tableHtml(t) {
+  return `<table class="data"><thead><tr>${t.cols.map(c => `<th class="${c.scen ? "scen" : ""}">${esc(c.label)}</th>`).join("")}</tr></thead><tbody>` +
+    t.rows.slice(0, TABLE_MAX_ROWS).map(r => `<tr class="${r._inwin ? "inwin" : ""}">${t.cols.map(c =>
+      `<td class="${c.scen ? "scen" : ""}">${c.text ? esc(r[c.key]) : fmt(r[c.key], c.digits ?? 1)}</td>`).join("")}</tr>`).join("") + `</tbody></table>`;
+}
+
+function renderGridMarkers(r) {
+  gridLayer.clearLayers();
+  const s = r.site, pts = [[s.lat, s.lon]];
+  for (const g of r.grids) {
+    const color = g.api === "climate" ? "#9c27b0" : "#ef7d22";
+    L.circleMarker([g.lat, g.lon], { radius: 8, color, weight: 2, fillColor: color, fillOpacity: .3 }).bindTooltip(`${API_LABEL[g.api]}の格子点（${esc(g.model)}）`).addTo(gridLayer);
+    L.polyline([[s.lat, s.lon], [g.lat, g.lon]], { color, weight: 1, dashArray: "4 4" }).addTo(gridLayer);
+    pts.push([g.lat, g.lon]);
+  }
+  map.fitBounds(L.latLngBounds(pts).pad(0.5), { maxZoom: 12 });
+}
+
+function renderChart(r) {
+  if (state.chart) { state.chart.destroy(); state.chart = null; }
+  if (typeof Chart === "undefined") { $("chartNote").textContent = "グラフ用ライブラリを読み込めなかったため、グラフは表示していません。"; return; }
+  const rows = r.table.rows.slice(0, CHART_MAX_POINTS);
+  $("chartNote").textContent = r.table.rows.length > CHART_MAX_POINTS ? `グラフは先頭 ${CHART_MAX_POINTS} 点のみ表示しています。` : "";
+  const keys = r.table.cols.map(c => c.key), pick = (...c) => c.find(k => keys.includes(k));
+  const col = k => r.table.cols.find(c => c.key === k);
+  const pKey = pick("precipitation", "precipitation_sum");
+  const tKey = r.ext && /^temperature/.test(r.ext.m.hvar) ? pick(r.o.interval === "hourly" ? "temperature_2m" : r.ext.m.dailyCol) : pick("temperature_2m", "temperature_2m_mean");
+  const hKey = pick("relative_humidity_2m", "relative_humidity_2m_mean");
+  const css = getComputedStyle(document.documentElement), textC = css.getPropertyValue("--muted").trim(), lineC = css.getPropertyValue("--line").trim();
+  const unitOf = k => (col(k).label.match(/\[(.*)\]$/) || [])[1] || "";
+  const ds = [], scales = { x: { ticks: { color: textC, maxTicksLimit: 12, autoSkip: true }, grid: { color: lineC } } };
+  const lineDs = (k, color, axis) => ({ type: "line", label: col(k).label, data: rows.map(x => x[k]), borderColor: color, backgroundColor: color, pointRadius: 0, borderWidth: 1.5, yAxisID: axis, order: 1 });
+  if (pKey) {
+    ds.push({ type: "bar", label: col(pKey).label, data: rows.map(x => x[pKey]), backgroundColor: "rgba(31,111,235,.55)", yAxisID: "yP", order: 3 });
+    scales.yP = { position: "right", beginAtZero: true, title: { display: true, text: unitOf(pKey), color: textC }, ticks: { color: textC }, grid: { drawOnChartArea: false } };
+  }
+  let mainKey = tKey;
+  if (!mainKey) mainKey = r.table.cols.find(c => !c.text && c.kind !== undefined || (!c.text && VAR[c.key]))?.key;
+  if (mainKey && mainKey === pKey) mainKey = null;
+  if (mainKey) { ds.push(lineDs(mainKey, "#d64545", "yL")); scales.yL = { position: "left", title: { display: true, text: unitOf(mainKey), color: textC }, ticks: { color: textC }, grid: { color: lineC } }; }
+  if (hKey && hKey !== mainKey) { ds.push(lineDs(hKey, "#2a9d8f", "yH")); scales.yH = { position: "right", min: 0, max: 100, title: { display: true, text: "%", color: textC }, ticks: { color: textC }, grid: { drawOnChartArea: false } }; }
+  if (r.ext && r.ext.scenario) {
+    const sc = col("_scen"), base = r.o.interval === "hourly" ? r.ext.m.hvar : r.ext.m.dailyCol, onP = base === pKey;
+    ds.push({ type: onP ? "bar" : "line", label: sc.label, data: rows.map(x => x._scen), backgroundColor: "rgba(239,125,34,.45)", borderColor: "#ef7d22",
+      borderDash: [5, 4], pointRadius: 0, borderWidth: 1.5, yAxisID: onP ? "yP" : (base === hKey ? "yH" : "yL"), order: onP ? 4 : 0 });
+    if (!onP && !scales.yL) scales.yL = { position: "left", ticks: { color: textC } };
+  }
+  if (!ds.length) { $("chartNote").textContent = "グラフにできる要素がありません。"; return; }
+  const labels = rows.map(x => (x._cycle > 1 ? `${x._cycle}回目 ` : "") + x.time);
+  state.chart = new Chart($("chart"), { data: { labels, datasets: ds },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { labels: { color: textC } } }, scales } });
+}
+
+/* =====================================================================
+ * CSV
+ * ===================================================================== */
+function csvCell(v) { const s = v == null ? "" : String(v); return /[",\n#]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }
+function downloadCsv(r) {
+  const s = r.site, o = r.o, lines = [], note = t => lines.push("# " + t);
+  if (o.csvComments) {
+    note("構造物気象データ（Open-Meteo）");
+    note("注意：この値は Open-Meteo が提供する数値モデル（再解析・解析・予報・気候モデル）の格子点の推定値であり、観測所での実測（観測）データではありません。");
+    note("気象データ出典：Weather data by Open-Meteo.com（https://open-meteo.com/） CC BY 4.0" + (r.fut ? "／将来予測：CMIP6 HighResMIP " + r.fut.cmLabel : ""));
+    if (s._meta && s._meta.source) note(`構造物の位置・諸元：${s._meta.source} を加工して作成${s._meta.license_note ? "（" + s._meta.license_note + "）" : ""}`);
+    note(`地点：${s.name}（${s.id}） 緯度 ${s.lat} 経度 ${s.lon} ${s.address || ""}`);
+    for (const g of r.grids) note(`格子点（${API_LABEL[g.api]}・${g.model}）：緯度 ${g.lat} 経度 ${g.lon}${g.elevation != null ? ` 標高 ${g.elevation} m` : ""} 指定点からの距離 約 ${fmt(haversineKm(s.lat, s.lon, g.lat, g.lon), 1)} km`);
+    note(`条件：${r.condition}`);
+    note(`時間間隔：${{ hourly: "毎時", daily: "日別", monthly: "月別（日別値の月平均・合計系は月合計）" }[o.interval]}／時刻は JST${r.fut && r.fut.method === "raw" ? "（気候モデルの日界は UTC）" : ""}／毎時降水量はその時刻までの前1時間の量／日界 ${o.dayConv === "1-24" ? "1〜24時" : "0〜23時"}`);
+    note(`期間：${r.start} 〜 ${r.end}${o.months && r.mode !== "extreme" ? `（${monthText(o.months)}のみ）` : ""}`);
+    if (r.interpCount) note(`欠測補間：${o.interpMax} 時間以内の欠測を直線補間（${r.interpCount} 個）`);
+    if (o.repeat > 1) note(`繰り返し：取得期間を ${o.repeat} 回連結（cycle 列）`);
+    if (o.vars.includes("rain_flag")) note(`降雨判定：1時間降水量 ${o.rainThr} mm 以上を 1`);
+    if (r.ext) {
+      const e = r.ext;
+      note(`実績最大（再解析値）：${fmt(e.best.value, 2)} ${e.m.unit}（${e.m.nday ? e.winStart + "〜" + e.winEnd : e.best.time}）`);
+      if (e.targetN != null) note(`${e.N}年確率値（グンベル分布・L積率法・参考）：${fmt(e.targetN, 2)} ${e.m.unit}（${e.usable.length} 年分の年極値から推定）`);
+      if (e.scenario) note(`想定系列（参考）：実績最大の事象を ${e.scenario.how} して ${e.N}年確率値の規模に合わせた仮の値で、実際に起きた現象ではありません`);
+    }
+    if (r.fut) note(r.fut.method === "delta" ? "将来予測（差分法）：日々の天気の並びは基準とした年のまま。月別の平均的な変化量のみを反映" : "将来予測（気候モデル日別値）：実際の日々の天気ではなく、期間全体の傾向を見るための値");
+    if (o.csvHeader === "en") note("列：" + r.table.cols.map(c => `${c.en}=${c.label}`).join(" / "));
+  }
+  const cols = r.table.cols;
+  const extra = r.ext ? [o.csvHeader === "en" ? "event_window" : "事象期間"] : [];
+  lines.push(cols.map(c => csvCell(o.csvHeader === "en" ? c.en : c.label)).concat(extra).join(","));
+  for (const row of r.table.rows)
+    lines.push(cols.map(c => csvCell(c.text ? row[c.key] : row[c.key] == null ? "" : Math.round(row[c.key] * 1000) / 1000)).concat(r.ext ? [row._inwin ? "1" : "0"] : []).join(","));
+  const blob = new Blob(["﻿" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${s.name}_${{ hourly: "毎時", daily: "日別", monthly: "月別" }[o.interval]}_${r.mode}_${r.start}_${r.end}.csv`.replace(/[\\/:*?"<>|\s]/g, "_");
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ===== 起動 ===== */
+updateUI();
+loadDefault();
+Usage.load();
+updateUsageUI();
+setInterval(updateUsageUI, 10000);
+window.addEventListener("storage", e => { if (e.key === Usage.KEY) { Usage.load(); updateUsageUI(); } }); // 他のタブでの利用も反映
+storeReady.then(() => { updateCacheUI(); updateEstimate(); });
+document.querySelector(".controls").addEventListener("input", scheduleEstimate);
+document.querySelector(".controls").addEventListener("change", scheduleEstimate);
+$("list").addEventListener("click", scheduleEstimate);
+map.on("click", scheduleEstimate);
+$("cacheOn").addEventListener("change", e => { Store.enabled = e.target.checked; try { localStorage.setItem("om-cache-enabled", Store.enabled ? "1" : "0"); } catch (_) {} updateCacheUI(); });
+$("cacheCap").addEventListener("change", async e => { Store.capMB = Number(e.target.value); try { localStorage.setItem("om-cache-cap", String(Store.capMB)); } catch (_) {} if (Store.db) await Store.evict(); updateCacheUI(); });
+$("cacheClear").addEventListener("click", async () => {
+  if (!confirm("ブラウザに保存した気象データをすべて削除します。よろしいですか？")) return;
+  await Store.clear(); updateCacheUI(); updateEstimate(); setStatus("保存データを削除しました。", "ok");
+});
+</script>
+</body>
+</html>
