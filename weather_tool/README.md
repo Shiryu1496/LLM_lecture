@@ -5,7 +5,7 @@
 cd weather_tool
 python3 -m http.server 8000
 # ブラウザで http://localhost:8000 を開く
-index.html をダブルクリックで開いた場合（file://）は、ブラウザの制限で JSON を自動読み込みできない。 その場合は画面の「JSONを追加読み込み…」から data/structures_saga.json を選ぶ。
+index.html をダブルクリックで開いた場合（file://）は、ブラウザの制限で JSON を自動読み込みできない。 その場合は画面の「JSONを追加読み込み…」から data/ 内の必要な都道府県の JSON（例：data/structures_saga.json、複数選択可）を選ぶ。
 使い方
 1. 場所：構造物を検索して選ぶ（名称・住所・河川・型式など属性でも検索可）か、「任意の地点」で地図クリック／緯度経度入力
 2. 時間間隔：毎時 / 日別 / 月別（必須）。日界は 0〜23 時（標準）か 1〜24 時（気象庁と同じ）
@@ -37,14 +37,14 @@ index.html をダブルクリックで開いた場合（file://）は、ブラ�
 構成
 パス	内容
 index.html	ツール本体（検索・地図・取得・表・CSV）
-data/structures_saga.json	佐賀県のダム 57 基（国土数値情報 W01 から生成）
+data/structures_<都道府県>.json	47 都道府県のダム 計 2,749 基（例：structures_saga.json は佐賀県 57 基。国土数値情報 W01 から生成）
 tools/convert_w01.py	W01 Shapefile → 構造物 JSON 変換スクリプト（標準ライブラリのみ）
 
 
 対象地域を増やす
 # W01 を https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W01.html から入手・展開
 python3 tools/convert_w01.py <展開フォルダ> data/structures_kyushu.json 佐賀県 福岡県 長崎県
-index.html 冒頭の DATA_FILES に追加すると起動時に読み込む。
+index.html 冒頭の DATA_FILES に追加すると起動時に読み込む（既定で 47 都道府県すべてを読み込む）。
 構造物 JSON の形式（ダム以外も同じ形式で追加可能）
 {
   "meta": { "title": "...", "source": "..." },

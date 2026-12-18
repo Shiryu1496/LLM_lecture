@@ -352,7 +352,21 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 /* =====================================================================
  * 設定
  * ===================================================================== */
-const DATA_FILES = ["data/structures_saga.json"];
+// 都道府県別のダムデータ（北から順）。読み込みたくないものは行ごと削除してよい
+const DATA_FILES = [
+  "data/structures_hokkaido.json", "data/structures_aomori.json", "data/structures_iwate.json", "data/structures_miyagi.json",
+  "data/structures_akita.json", "data/structures_yamagata.json", "data/structures_fukushima.json", "data/structures_ibaraki.json",
+  "data/structures_tochigi.json", "data/structures_gunma.json", "data/structures_saitama.json", "data/structures_chiba.json",
+  "data/structures_tokyo.json", "data/structures_kanagawa.json", "data/structures_niigata.json", "data/structures_toyama.json",
+  "data/structures_ishikawa.json", "data/structures_fukui.json", "data/structures_yamanashi.json", "data/structures_nagano.json",
+  "data/structures_gifu.json", "data/structures_shizuoka.json", "data/structures_aichi.json", "data/structures_mie.json",
+  "data/structures_shiga.json", "data/structures_kyoto.json", "data/structures_osaka.json", "data/structures_hyogo.json",
+  "data/structures_nara.json", "data/structures_wakayama.json", "data/structures_tottori.json", "data/structures_shimane.json",
+  "data/structures_okayama.json", "data/structures_hiroshima.json", "data/structures_yamaguchi.json", "data/structures_tokushima.json",
+  "data/structures_kagawa.json", "data/structures_ehime.json", "data/structures_kochi.json", "data/structures_fukuoka.json",
+  "data/structures_saga.json", "data/structures_nagasaki.json", "data/structures_kumamoto.json", "data/structures_oita.json",
+  "data/structures_miyazaki.json", "data/structures_kagoshima.json", "data/structures_okinawa.json",
+];
 const ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const CLIMATE_URL = "https://climate-api.open-meteo.com/v1/climate";
@@ -506,7 +520,7 @@ const monthOf = d => Number(d.slice(5, 7));
 /* =====================================================================
  * 構造物データ
  * ===================================================================== */
-function addDataset(doc, srcName) {
+function addDataset(doc, srcName, render = true) {
   if (!doc || !Array.isArray(doc.structures)) throw new Error(`${srcName}: structures 配列がありません`);
   const meta = doc.meta || {}, ids = new Set(state.structures.map(s => s.id));
   let n = 0;
@@ -516,19 +530,22 @@ function addDataset(doc, srcName) {
     if (ids.has(id)) continue;
     ids.add(id); state.structures.push({ ...s, id, _meta: meta }); n++;
   }
-  updateTypeFilter(); renderList(); renderMarkers();
+  if (render) { updateTypeFilter(); renderList(); renderMarkers(); }
   return n;
 }
 async function loadDefault() {
-  for (const f of DATA_FILES) {
-    try {
-      const res = await fetch(f);
-      if (!res.ok) throw new Error(res.status);
-      setStatus(`${f} から ${addDataset(await res.json(), f)} 件読み込みました。`);
-    } catch (e) {
-      setStatus(`${f} を自動で読み込めませんでした。「JSONを追加読み込み…」からファイルを選ぶか、「任意の地点」を使ってください。`, "err");
-    }
-  }
+  // 並列に取得し、DATA_FILES の順に追加してから一度だけ描画する
+  const docs = await Promise.all(DATA_FILES.map(f =>
+    fetch(f).then(res => { if (!res.ok) throw new Error(res.status); return res.json(); }).catch(() => null)));
+  let total = 0; const failed = [];
+  docs.forEach((doc, i) => {
+    if (!doc) { failed.push(DATA_FILES[i]); return; }
+    try { total += addDataset(doc, DATA_FILES[i], false); } catch (e) { failed.push(DATA_FILES[i]); }
+  });
+  updateTypeFilter(); renderList(); renderMarkers();
+  if (!failed.length) setStatus(`${DATA_FILES.length} ファイルから ${total} 件読み込みました。`);
+  else if (failed.length === DATA_FILES.length) setStatus(`構造物データを自動で読み込めませんでした。「JSONを追加読み込み…」からファイルを選ぶか、「任意の地点」を使ってください。`, "err");
+  else setStatus(`${total} 件読み込みました。読み込めなかったファイル：${failed.join("、")}`, "err");
 }
 $("fileInput").addEventListener("change", async e => {
   for (const file of e.target.files) {
@@ -597,7 +614,7 @@ function getSite() {
 /* =====================================================================
  * 地図
  * ===================================================================== */
-const map = L.map("map").setView([33.27, 130.2], 9);
+const map = L.map("map", { preferCanvas: true }).setView([36.5, 137.5], 5);
 const gsi = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
   maxZoom: 18, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>' }).addTo(map);
 const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
