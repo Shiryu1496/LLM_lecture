@@ -43,8 +43,10 @@ def read_dbf(dbf):
     return rows
 
 def num(s):
-    try: return float(s.replace(",", ""))
+    """数値に変換する。W01 で「不明」を表す -9999 などの負値は None にする。"""
+    try: v = float(s.replace(",", ""))
     except ValueError: return None
+    return v if v >= 0 else None
 
 def code(s):
     try: return int(s)

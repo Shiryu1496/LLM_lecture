@@ -37,9 +37,22 @@ index.html をダブルクリックで開いた場合（file://）は、ブラ�
 構成
 パス	内容
 index.html	ツール本体（検索・地図・取得・表・CSV）
-data/structures_<都道府県>.json	47 都道府県のダム 計 2,749 基（例：structures_saga.json は佐賀県 57 基。国土数値情報 W01 から生成）
+data/structures_<都道府県>.json	47 都道府県のダム 計 2,756 基（国土数値情報 W01 から生成し、ダム便覧との照合で修正）
 tools/convert_w01.py	W01 Shapefile → 構造物 JSON 変換スクリプト（標準ライブラリのみ）
+tools/corrections_damnet.json	ダム便覧などとの照合にもとづく修正リスト（削除・竣工年度の修正・追加）
+tools/apply_corrections.py	修正リストを構造物 JSON に適用するスクリプト
+tools/build_all.py	47 都道府県分を W01 から作り直して修正リストを適用するスクリプト
 
+
+データを作り直す
+# W01 を https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W01.html から入手・展開
+python3 tools/build_all.py <展開フォルダ>
+
+W01 はダム年鑑2015 時点のデータのため、そのままでは次の問題がある。build_all.py は修正リストを適用してこれを補う（2026-12-18 にダム便覧と照合）。
+- 2015 年以降の竣工年度は当時の予定年で、完成済みのダムでも空欄が多い → ダム便覧の竣工年に修正。建設中のものは空欄にして備考に予定年を記載
+- 中止になった事業（角間・丹生・倉渕・増田川・津付・水無瀬など）が含まれる → 削除
+- 2015 年以降に事業化・完成したダムなどが無い → ダム便覧から 15 基を追加（位置がダム便覧に無いものは住所から推定）
+修正した構造物は attributes の「備考」「出典」に内容を記載している。竣工年が確認できなかったもの（大分川・大島・浅川など）も備考に記載。
 
 対象地域を増やす
 # W01 を https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W01.html から入手・展開

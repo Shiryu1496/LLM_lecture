@@ -46,6 +46,9 @@ input.yr { width: 80px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 .row > label { white-space: nowrap; }
 .grow { flex: 1; min-width: 120px; }
+/* 見出し付きの入力欄は見出しの下に入力を置き、幅が足りなければ折り返す（日付欄どうしの重なり防止） */
+.row > label.grow { display: flex; flex-direction: column; gap: 2px; white-space: normal; min-width: 160px; }
+.row > label.grow > input, .row > label.grow > select { min-width: 0; max-width: 100%; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg.two-rows { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
 .seg label { text-align: center; padding: 6px 4px; cursor: pointer; border-left: 1px solid var(--line); border-top: 1px solid var(--line); margin: -1px 0 0 -1px; }
@@ -106,7 +109,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 </head>
 <body>
 <header>
-  <h1>構造物気象データ取得（劣化予測の入力用）</h1>
+  <h1>構造物気象データ取得</h1>
   <div class="notice" role="note">
     <strong>この画面の気象値は観測データではありません。</strong>
     <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> が提供する数値モデル（再解析・解析・予報・気候モデル）の<strong>格子点の推定値</strong>で、気象台・アメダスなどの観測所で実際に測った値ではありません。
